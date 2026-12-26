@@ -1,12 +1,19 @@
 import type cvModule from '@techstark/opencv-js';
 import type { Mat } from '@techstark/opencv-js';
-import { cutSides, insetQuad, isConvexQuad, orderQuad, splitQuad } from './geometry';
+import { cutSides, insetQuad, isConvexQuad, isUsableGrid, orderQuad, splitQuad } from './geometry';
 import {
 	type AnalyzeResult,
 	type CorrectionParameters,
+	type CurveFailure,
+	type CurveGrid,
+	type FingerFinding,
 	FULL_QUAD,
+	GRID_COLS,
+	GRID_ROWS,
 	type MaskDot,
 	type PageIssue,
+	type PageModels,
+	type PixelImage,
 	type Quad,
 	type RenderRequest,
 	type Table,
@@ -221,14 +228,62 @@ export function applyCurve(cv: CV, src: Mat, curve: number): void {
 	});
 }
 
-/**
- * ページの端にかかった指の候補を、肌の色で探す。
- * 指検出 AI は未確定（要件定義 3.5）のため、差し替えるまでの暫定処理。
- * 結果は必ず利用者が確認し、自動では消さない。
- */
-export function detectFingers(cv: CV, page: Mat): { dots: MaskDot[]; overText: boolean } | null {
+/** 格子に沿って紙面を平らにする。strength は 0〜100 で、100 が格子どおり */
+export function applyGrid(cv: CV, page: Mat, grid: CurveGrid, strength: number): void {
+	scoped((keep) => {
+		const { cols, rows } = page;
+		const mix = strength / 100;
+		const count = GRID_COLS * GRID_ROWS;
+		const xs = new Float32Array(count);
+		const ys = new Float32Array(count);
+		for (let i = 0; i < count; i++) {
+			const flatX = (i % GRID_COLS) / (GRID_COLS - 1);
+			const flatY = Math.floor(i / GRID_COLS) / (GRID_ROWS - 1);
+			xs[i] = (flatX + (grid[i] - flatX) * mix) * (cols - 1);
+			ys[i] = (flatY + (grid[count + i] - flatY) * mix) * (rows - 1);
+		}
+		const mapX = keep(new cv.Mat(rows, cols, cv.CV_32FC1));
+		const mapY = keep(new cv.Mat(rows, cols, cv.CV_32FC1));
+		const toX = mapX.data32F;
+		const toY = mapY.data32F;
+		for (let r = 0; r < rows; r++) {
+			const v = (r / Math.max(1, rows - 1)) * (GRID_ROWS - 1);
+			const top = Math.min(GRID_ROWS - 2, Math.floor(v));
+			const fy = v - top;
+			for (let c = 0; c < cols; c++) {
+				const u = (c / Math.max(1, cols - 1)) * (GRID_COLS - 1);
+				const left = Math.min(GRID_COLS - 2, Math.floor(u));
+				const fx = u - left;
+				const i = top * GRID_COLS + left;
+				const j = i + GRID_COLS;
+				const at = r * cols + c;
+				toX[at] =
+					(xs[i] * (1 - fx) + xs[i + 1] * fx) * (1 - fy) + (xs[j] * (1 - fx) + xs[j + 1] * fx) * fy;
+				toY[at] =
+					(ys[i] * (1 - fx) + ys[i + 1] * fx) * (1 - fy) + (ys[j] * (1 - fx) + ys[j + 1] * fx) * fy;
+			}
+		}
+		const dst = keep(new cv.Mat());
+		cv.remap(page, dst, mapX, mapY, cv.INTER_LINEAR, cv.BORDER_REPLICATE, new cv.Scalar());
+		dst.copyTo(page);
+	});
+}
+
+/** モデルに渡せるように縮めた画素を取り出す */
+function toPixels(cv: CV, page: Mat, maxSide: number): PixelImage {
+	const small = resizeToMax(cv, page, maxSide);
+	const pixels = {
+		data: new Uint8ClampedArray(small.data),
+		width: small.cols,
+		height: small.rows,
+	};
+	small.delete();
+	return pixels;
+}
+
+/** 肌の色の範囲。紙や机が肌に近い色のときは判断できないため null */
+function skinMask(cv: CV, small: Mat): Mat | null {
 	return scoped((keep) => {
-		const small = keep(resizeToMax(cv, page, 400));
 		const { cols, rows } = small;
 		const rgb = keep(new cv.Mat());
 		cv.cvtColor(small, rgb, cv.COLOR_RGBA2RGB);
@@ -246,18 +301,57 @@ export function detectFingers(cv: CV, page: Mat): { dots: MaskDot[]; overText: b
 			new cv.Mat(rows, cols, ycc.type(), new cv.Scalar(60, Math.max(138, medianCr + 8), 77, 0)),
 		);
 		const high = keep(new cv.Mat(rows, cols, ycc.type(), new cv.Scalar(250, 180, 130, 255)));
-		const skin = keep(new cv.Mat());
+		const skin = new cv.Mat();
 		cv.inRange(ycc, low, high, skin);
-		const kernel = keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(7, 7)));
-		cv.morphologyEx(skin, skin, cv.MORPH_OPEN, kernel);
-		cv.morphologyEx(skin, skin, cv.MORPH_CLOSE, kernel);
-		// 紙や机が肌に近い色のときは判断できない
-		if (cv.countNonZero(skin) > cols * rows * 0.25) return null;
+		if (cv.countNonZero(skin) <= cols * rows * 0.25) return skin;
+		skin.delete();
+		return null;
+	});
+}
+
+/** モデルが指と判断した範囲 */
+function modelMask(
+	cv: CV,
+	small: Mat,
+	found: { data: Float32Array; width: number; height: number },
+): Mat {
+	return scoped((keep) => {
+		const score = keep(new cv.Mat(found.height, found.width, cv.CV_8UC1));
+		for (let i = 0; i < found.data.length; i++) score.data[i] = Math.round(found.data[i] * 255);
+		const mask = new cv.Mat();
+		cv.resize(score, mask, new cv.Size(small.cols, small.rows), 0, 0, cv.INTER_LINEAR);
+		cv.threshold(mask, mask, 127, 255, cv.THRESH_BINARY);
+		return mask;
+	});
+}
+
+/** 指の縁に落ちる影まで消せるよう、見つけた範囲を広げる幅（画像の幅に対する割合） */
+const SHADOW_MARGIN = 0.025;
+
+/**
+ * ページの端にかかった指の候補を探す。found はモデルの判断で、ないときは肌の色で探す。
+ * 結果は必ず利用者が確認し、自動では消さない。
+ */
+export function detectFingers(
+	cv: CV,
+	page: Mat,
+	found: { data: Float32Array; width: number; height: number } | null = null,
+): FingerFinding | null {
+	return scoped((keep) => {
+		const small = keep(resizeToMax(cv, page, 400));
+		const { cols, rows } = small;
+		const candidate = found ? modelMask(cv, small, found) : skinMask(cv, small);
+		if (!candidate) return null;
+		keep(candidate);
+		const ellipse = (size: number) =>
+			keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(size, size)));
+		cv.morphologyEx(candidate, candidate, cv.MORPH_OPEN, ellipse(7));
+		cv.morphologyEx(candidate, candidate, cv.MORPH_CLOSE, ellipse(7));
 
 		const labels = keep(new cv.Mat());
 		const stats = keep(new cv.Mat());
 		const centroids = keep(new cv.Mat());
-		const count = cv.connectedComponentsWithStats(skin, labels, stats, centroids);
+		const count = cv.connectedComponentsWithStats(candidate, labels, stats, centroids);
 		const fingers = new Set<number>();
 		for (let i = 1; i < count; i++) {
 			const [x, y, w, h, area] = stats.data32S.subarray(i * 5, i * 5 + 5);
@@ -271,13 +365,15 @@ export function detectFingers(cv: CV, page: Mat): { dots: MaskDot[]; overText: b
 		for (let i = 0; i < mask.data.length; i++) {
 			if (fingers.has(labels.data32S[i])) mask.data[i] = 255;
 		}
+		const wide = keep(new cv.Mat());
+		cv.dilate(mask, wide, ellipse(2 * Math.round(cols * SHADOW_MARGIN) + 1));
 		const step = Math.max(4, Math.round(cols * 0.03));
 		const dots: MaskDot[] = [];
 		for (let y = 0; y < rows + step; y += step) {
 			for (let x = 0; x < cols + step; x += step) {
 				const px = Math.min(cols - 1, x);
 				const py = Math.min(rows - 1, y);
-				if (mask.data[py * cols + px]) {
+				if (wide.data[py * cols + px]) {
 					dots.push({ x: px / cols, y: py / rows, r: (step * 1.3) / cols });
 				}
 			}
@@ -286,9 +382,9 @@ export function detectFingers(cv: CV, page: Mat): { dots: MaskDot[]; overText: b
 
 		// 指のすぐ周りに文字があれば、隠れた文字がある疑いがある
 		const ring = keep(new cv.Mat());
-		cv.dilate(mask, ring, keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(41, 41))));
+		cv.dilate(mask, ring, ellipse(41));
 		const inner = keep(new cv.Mat());
-		cv.dilate(mask, inner, keep(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(11, 11))));
+		cv.dilate(mask, inner, ellipse(11));
 		const ink = keep(inkMask(cv, keep(toGray(cv, small))));
 		let ringPixels = 0;
 		let inkPixels = 0;
@@ -301,37 +397,46 @@ export function detectFingers(cv: CV, page: Mat): { dots: MaskDot[]; overText: b
 	});
 }
 
+function drawMask(cv: CV, dots: MaskDot[], cols: number, rows: number): Mat {
+	const mask = cv.Mat.zeros(rows, cols, cv.CV_8UC1);
+	for (const d of dots) {
+		cv.circle(
+			mask,
+			new cv.Point(Math.round(d.x * cols), Math.round(d.y * rows)),
+			Math.max(1, Math.round(d.r * cols)),
+			new cv.Scalar(255),
+			-1,
+		);
+	}
+	return mask;
+}
+
 /**
- * 指定した範囲を周囲の色で埋める。
- * 修復 AI は未確定（要件定義 3.5）のため、差し替えるまでの暫定処理。文字は復元できない。
+ * 指定した範囲を埋める。repaired があればその画像を使い、なければ周りの紙の色を延ばす。
+ * 紙の色だけを使うのは、隠れた文字に見える模様を作らないため。
  */
-export function fillMask(cv: CV, page: Mat, dots: MaskDot[]): void {
+export function fillMask(cv: CV, page: Mat, dots: MaskDot[], repaired: Mat | null = null): void {
 	if (dots.length === 0) return;
 	scoped((keep) => {
-		const small = keep(resizeToMax(cv, page, 900));
-		const rgb = keep(new cv.Mat());
-		cv.cvtColor(small, rgb, cv.COLOR_RGBA2RGB);
-		const drawMask = (target: Mat) => {
-			for (const d of dots) {
-				cv.circle(
-					target,
-					new cv.Point(Math.round(d.x * target.cols), Math.round(d.y * target.rows)),
-					Math.max(1, Math.round(d.r * target.cols)),
-					new cv.Scalar(255),
-					-1,
-				);
-			}
-		};
-		const smallMask = keep(cv.Mat.zeros(small.rows, small.cols, cv.CV_8UC1));
-		drawMask(smallMask);
-		const filled = keep(new cv.Mat());
-		cv.inpaint(rgb, smallMask, filled, 5, cv.INPAINT_TELEA);
+		const size = new cv.Size(page.cols, page.rows);
 		const patch = keep(new cv.Mat());
-		cv.resize(filled, patch, new cv.Size(page.cols, page.rows), 0, 0, cv.INTER_LINEAR);
-		cv.cvtColor(patch, patch, cv.COLOR_RGB2RGBA);
-		const mask = keep(cv.Mat.zeros(page.rows, page.cols, cv.CV_8UC1));
-		drawMask(mask);
-		patch.copyTo(page, mask);
+		if (repaired) {
+			cv.resize(repaired, patch, size, 0, 0, cv.INTER_LINEAR);
+		} else {
+			const paper = keep(resizeToMax(cv, page, 400));
+			cv.cvtColor(paper, paper, cv.COLOR_RGBA2RGB);
+			const hidden = keep(drawMask(cv, dots, paper.cols, paper.rows));
+			// 文字を消すぼかしで指の色が広がるため、先に指の範囲を埋める
+			cv.inpaint(paper, hidden, paper, 3, cv.INPAINT_TELEA);
+			cv.dilate(paper, paper, keep(cv.Mat.ones(9, 9, cv.CV_8U)));
+			cv.medianBlur(paper, paper, 21);
+			cv.dilate(hidden, hidden, keep(cv.Mat.ones(5, 5, cv.CV_8U)));
+			cv.inpaint(paper, hidden, paper, 3, cv.INPAINT_TELEA);
+			cv.GaussianBlur(paper, paper, new cv.Size(9, 9), 0);
+			cv.resize(paper, patch, size, 0, 0, cv.INTER_LINEAR);
+			cv.cvtColor(patch, patch, cv.COLOR_RGB2RGBA);
+		}
+		patch.copyTo(page, keep(drawMask(cv, dots, page.cols, page.rows)));
 	});
 }
 
@@ -391,6 +496,41 @@ function flattenLight(cv: CV, rgb: Mat): void {
 	});
 }
 
+/** 自動調整の目標と、暗い写真を不自然に変えないための上限。検証前の暫定値 */
+const AUTO_WHITE = 250;
+const AUTO_BLACK = 25;
+const AUTO_MAX_BRIGHTEN = 1.4;
+const AUTO_MAX_GAIN = 1.6;
+
+/** 紙の白さと文字の濃さから、明るさとコントラストを決める */
+function autoLevels(cv: CV, rgb: Mat): void {
+	scoped((keep) => {
+		const small = keep(resizeToMax(cv, rgb, 400));
+		const gray = keep(new cv.Mat());
+		cv.cvtColor(small, gray, cv.COLOR_RGB2GRAY);
+		const histogram = new Uint32Array(256);
+		for (const value of gray.data) histogram[value]++;
+		const percentile = (share: number) => {
+			let value = 0;
+			for (let seen = histogram[0]; value < 255 && seen < gray.data.length * share;) {
+				seen += histogram[++value];
+			}
+			return value;
+		};
+		const black = percentile(0.01);
+		const white = percentile(0.9);
+		const targetWhite = Math.max(white, Math.min(AUTO_WHITE, white * AUTO_MAX_BRIGHTEN));
+		const range = white - black;
+		// 文字のない紙では、ざらつきを強めるだけになるため明るさだけを合わせる
+		const gain =
+			range < 40
+				? 1
+				: Math.min(AUTO_MAX_GAIN, Math.max(1, (targetWhite - Math.min(black, AUTO_BLACK)) / range));
+		if (gain === 1 && targetWhite === white) return;
+		applyLut(cv, rgb, (v) => targetWhite - (white - v) * gain);
+	});
+}
+
 /** 色・明るさなどの補正。RGBA を受け取り、RGBA で返す */
 export function applyTone(cv: CV, page: Mat, c: CorrectionParameters): void {
 	scoped((keep) => {
@@ -399,6 +539,7 @@ export function applyTone(cv: CV, page: Mat, c: CorrectionParameters): void {
 		if (c.removeShadow) flattenLight(cv, rgb);
 		if (c.denoise) cv.medianBlur(rgb, rgb, 3);
 		if (c.reduceBleed) applyLut(cv, rgb, (v) => (v > 170 ? 170 + (v - 170) * 1.9 : v));
+		if (c.autoTone) autoLevels(cv, rgb);
 		if (c.brightness !== 50 || c.contrast !== 50) {
 			const gain = 1 + (c.contrast - 50) / 62.5;
 			const offset = (c.brightness - 50) * 1.6;
@@ -499,18 +640,57 @@ export function findTables(cv: CV, rgba: Mat): Table[] {
 	});
 }
 
-/** 元画像と補正値から、表示・出力用の画像を作る。元画像は変更しない */
-export function renderPage(
+async function flatten(
+	cv: CV,
+	page: Mat,
+	request: RenderRequest,
+	models: PageModels,
+): Promise<{ grid: CurveGrid | null; curveFailure: CurveFailure | null }> {
+	const strength = request.correction.autoCurve;
+	if (strength === 0) return { grid: request.grid, curveFailure: null };
+	let { grid } = request;
+	if (!grid) {
+		try {
+			grid = await models.findCurve(toPixels(cv, page, 1000));
+		} catch {
+			return { grid: null, curveFailure: 'model' };
+		}
+		if (!isUsableGrid(grid)) return { grid: null, curveFailure: 'failed' };
+	}
+	applyGrid(cv, page, grid, strength);
+	return { grid, curveFailure: null };
+}
+
+export interface RenderedPage {
+	page: Mat;
+	finger: FingerFinding | null;
+	grid: CurveGrid | null;
+	curveFailure: CurveFailure | null;
+}
+
+/**
+ * 元画像と補正値から、表示・出力用の画像を作る。元画像は変更しない。
+ * AI モデルが使えなくても、残りの補正は続ける。
+ */
+export async function renderPage(
 	cv: CV,
 	original: Mat,
 	request: RenderRequest,
-): { page: Mat; finger: { dots: MaskDot[]; overText: boolean } | null } {
+	models: PageModels,
+	repaired: Mat | null = null,
+): Promise<RenderedPage> {
 	const quad = splitQuad(request.corners, request.split);
 	const page = warpQuad(cv, original, quad, request.maxSide);
 	try {
+		const curve = await flatten(cv, page, request, models);
 		applyCurve(cv, page, request.correction.curve);
-		const finger = request.detectFingers ? detectFingers(cv, page) : null;
-		fillMask(cv, page, request.mask);
+		let finger: FingerFinding | null = null;
+		if (request.detectFingers) {
+			// モデルを使えないときは、肌の色での検出に切り替える
+			const found = await models.findFingers(toPixels(cv, page, 1000)).catch(() => null);
+			finger = detectFingers(cv, page, found);
+		}
+		fillMask(cv, page, request.mask, repaired);
 		applyTone(cv, page, request.correction);
 		const rotate = {
 			90: cv.ROTATE_90_CLOCKWISE,
@@ -520,7 +700,7 @@ export function renderPage(
 		if (request.correction.rotation !== 0) {
 			cv.rotate(page, page, rotate[request.correction.rotation]);
 		}
-		return { page, finger };
+		return { page, finger, ...curve };
 	} catch (error) {
 		page.delete();
 		throw error;

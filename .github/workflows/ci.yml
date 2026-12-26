@@ -28,6 +28,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: pnpm models webapp
       - run: pnpm build
       - run: pnpm --filter webapp exec playwright install --with-deps chromium
       - run: pnpm test:e2e

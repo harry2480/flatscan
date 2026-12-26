@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
 	analyzeImage,
 	applyCurve,
+	applyGrid,
 	applyTone,
 	type CV,
 	detectFingers,
@@ -14,7 +15,16 @@ import {
 	renderPage,
 	warpQuad,
 } from './pipeline';
-import { DEFAULT_CORRECTION, FULL_QUAD, type Quad } from './types';
+import {
+	type CurveGrid,
+	DEFAULT_CORRECTION,
+	FULL_QUAD,
+	GRID_COLS,
+	GRID_ROWS,
+	type PageModels,
+	type Quad,
+	type RenderRequest,
+} from './types';
 
 let cv: CV;
 const mats: Mat[] = [];
@@ -115,6 +125,47 @@ describe('analyzeImage', () => {
 	});
 });
 
+function gridOf(at: (x: number, y: number) => [number, number]): CurveGrid {
+	const points = Array.from({ length: GRID_COLS * GRID_ROWS }, (_, i) =>
+		at((i % GRID_COLS) / (GRID_COLS - 1), Math.floor(i / GRID_COLS) / (GRID_ROWS - 1)),
+	);
+	return [...points.map((p) => p[0]), ...points.map((p) => p[1])];
+}
+
+describe('applyGrid', () => {
+	const bend = (x: number) => 0.05 * Math.sin(Math.PI * x);
+	/** 弓なりに曲がった線と、それをまっすぐに直す格子 */
+	const curved = () => {
+		const mat = canvas(300, 400, 255);
+		for (let x = 0; x < 300; x++) rect(mat, x, Math.round((0.5 + bend(x / 299)) * 399), 1, 2);
+		return mat;
+	};
+	const grid = gridOf((x, y) => [x, Math.min(1, y + bend(x))]);
+	const lineAt = (mat: Mat, x: number) => {
+		const column = Array.from({ length: mat.rows }, (_, y) => pixel(mat, x, y));
+		return column.indexOf(Math.min(...column));
+	};
+
+	it('格子どおりに直すと、曲がった線がまっすぐになる', () => {
+		const mat = curved();
+		expect(lineAt(mat, 150) - lineAt(mat, 5)).toBeGreaterThan(15);
+
+		applyGrid(cv, mat, grid, 100);
+
+		expect(Math.abs(lineAt(mat, 150) - lineAt(mat, 5))).toBeLessThanOrEqual(2);
+	});
+
+	it('強さを半分にすると、曲がりが半分残る', () => {
+		const mat = curved();
+
+		applyGrid(cv, mat, grid, 50);
+
+		const rest = lineAt(mat, 150) - lineAt(mat, 5);
+		expect(rest).toBeGreaterThan(6);
+		expect(rest).toBeLessThan(13);
+	});
+});
+
 describe('findTables', () => {
 	it('罫線の位置を返し、文字だけのページと枠だけの囲みは表とみなさない', () => {
 		const table = canvas(800, 1000, 245);
@@ -142,24 +193,79 @@ describe('renderPage', () => {
 		{ x: 0.1, y: 0.9 },
 	];
 
-	it('範囲を切り抜き、回転し、元画像は変えない', () => {
+	const request: RenderRequest = {
+		corners: FULL_QUAD,
+		split: null,
+		correction: DEFAULT_CORRECTION,
+		grid: null,
+		mask: [],
+		repaired: null,
+		maxSide: 400,
+		quality: 0.8,
+		detectFingers: false,
+	};
+	const broken: PageModels = {
+		findCurve: () => Promise.reject(new Error('読み込めません')),
+		findFingers: () => Promise.reject(new Error('読み込めません')),
+	};
+
+	it('範囲を切り抜き、回転し、元画像は変えない', async () => {
 		const original = canvas(500, 1000, 200);
 		const before = Uint8Array.from(original.data);
 
-		const { page } = renderPage(cv, original, {
-			corners: quad,
-			split: null,
-			correction: { ...DEFAULT_CORRECTION, rotation: 90 },
-			mask: [{ x: 0.5, y: 0.5, r: 0.1 }],
-			maxSide: 400,
-			quality: 0.8,
-			detectFingers: false,
-		});
+		const { page } = await renderPage(
+			cv,
+			original,
+			{
+				...request,
+				corners: quad,
+				correction: { ...DEFAULT_CORRECTION, rotation: 90 },
+				mask: [{ x: 0.5, y: 0.5, r: 0.1 }],
+			},
+			broken,
+		);
 		mats.push(page);
 
 		expect(page.cols).toBe(400);
 		expect(page.rows).toBe(200);
 		expect(original.data).toEqual(before);
+	});
+
+	const bookPage = { ...request, correction: { ...DEFAULT_CORRECTION, autoCurve: 100 } };
+
+	it('格子を求めて返し、次からは同じ格子を使う', async () => {
+		const original = canvas(200, 300, 230);
+		const grid = gridOf((x, y) => [x, y]);
+		const first = await renderPage(cv, original, bookPage, {
+			...broken,
+			findCurve: async () => grid,
+		});
+		const second = await renderPage(cv, original, { ...bookPage, grid }, broken);
+		mats.push(first.page, second.page);
+
+		expect(first).toMatchObject({ grid, curveFailure: null });
+		expect(second).toMatchObject({ grid, curveFailure: null });
+	});
+
+	it('モデルを読み込めなくても、ほかの補正を終えて理由を返す', async () => {
+		const original = canvas(600, 800, 240);
+		rect(original, 480, 600, 120, 60, new cv.Scalar(200, 145, 115, 255));
+
+		const result = await renderPage(cv, original, { ...bookPage, detectFingers: true }, broken);
+		mats.push(result.page);
+
+		expect(result).toMatchObject({ grid: null, curveFailure: 'model' });
+		expect(result.finger).not.toBeNull();
+	});
+
+	it('紙面を大きく欠く格子は使わない', async () => {
+		const result = await renderPage(cv, canvas(200, 300, 230), bookPage, {
+			...broken,
+			findCurve: async () => gridOf((x, y) => [0.3 + x * 0.4, y]),
+		});
+		mats.push(result.page);
+
+		expect(result).toMatchObject({ grid: null, curveFailure: 'failed' });
 	});
 });
 
@@ -199,11 +305,33 @@ describe('applyTone', () => {
 		expect([...values].sort((a, b) => a - b)).toEqual([0, 255]);
 	});
 
+	it('自動調整で、暗くて薄いページの紙を明るく、文字を濃くする', () => {
+		const mat = canvas(400, 400, 190);
+		for (let y = 40; y < 360; y += 24) rect(mat, 40, y, 320, 8, rgba(100));
+		const tone = { ...DEFAULT_CORRECTION, removeShadow: false, sharpness: 0 };
+
+		applyTone(cv, mat, tone);
+
+		expect(pixel(mat, 10, 10)).toBeGreaterThan(235);
+		expect(pixel(mat, 200, 44)).toBeLessThan(115);
+		expect(pixel(mat, 10, 10) - pixel(mat, 200, 44)).toBeGreaterThan(130);
+	});
+
+	it('自動調整で、文字のない紙のざらつきを強めない', () => {
+		const mat = canvas(200, 200, 235);
+		rect(mat, 50, 50, 60, 60, rgba(228));
+
+		applyTone(cv, mat, { ...DEFAULT_CORRECTION, removeShadow: false, sharpness: 0 });
+
+		expect(pixel(mat, 10, 10) - pixel(mat, 80, 80)).toBeLessThanOrEqual(8);
+	});
+
 	it('明るさを上げると明るくなる', () => {
 		const mat = canvas(50, 50, 120);
 
 		applyTone(cv, mat, {
 			...DEFAULT_CORRECTION,
+			autoTone: false,
 			removeShadow: false,
 			sharpness: 0,
 			brightness: 80,
@@ -247,6 +375,32 @@ describe('指の候補', () => {
 		textLines(mat, 60, 60, 470, 640);
 
 		expect(detectFingers(cv, mat)).toBeNull();
+	});
+
+	it('モデルの判断があれば、肌色の図ではなくその範囲を候補にする', () => {
+		const mat = canvas(600, 800, 240);
+		rect(mat, 480, 600, 120, 60, finger());
+		const data = new Float32Array(192 * 256);
+		for (let y = 100; y < 130; y++) data.fill(0.9, y * 192, y * 192 + 40);
+
+		const result = detectFingers(cv, mat, { data, width: 192, height: 256 });
+
+		expect(result?.dots.length).toBeGreaterThan(0);
+		expect(result?.dots.every((d) => d.x < 0.3 && d.y > 0.35 && d.y < 0.56)).toBe(true);
+	});
+
+	it('範囲に文字のような模様を作らず、修復画像があればそれを使う', () => {
+		const dots = [{ x: 0.5, y: 0.5, r: 0.12 }];
+		const [mat, other] = [canvas(600, 800, 240), canvas(600, 800, 240)];
+		for (const target of [mat, other]) textLines(target, 60, 60, 470, 640);
+
+		fillMask(cv, mat, dots);
+		fillMask(cv, other, dots, canvas(300, 400, 77));
+
+		const inside = Array.from({ length: 60 }, (_, i) => pixel(mat, 270 + i, 400));
+		expect(Math.min(...inside)).toBeGreaterThan(225);
+		expect(pixel(other, 300, 400)).toBe(77);
+		expect(pixel(other, 30, 30)).toBe(240);
 	});
 
 	it('範囲を周囲の色で埋める', () => {

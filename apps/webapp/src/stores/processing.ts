@@ -30,17 +30,35 @@ const LOW_MEMORY_MAX_SIDE = 1200;
 export function renderRequest(
 	page: PageRecord,
 	size: { maxSide: number; quality: number },
+	repaired: Blob | null = null,
 ): RenderRequest {
 	if (!page.cropParameters) throw new Error('ページをまだ調べていません');
+	// 曲面補正に失敗したページは、利用者がやり直すまで補正なしで作る。
+	// 途中で急に成功すると、指を消した範囲などの位置が合わなくなる
+	const curveFailed = page.issues.some((issue) => issue.kind === 'curve');
 	return {
 		corners: page.cropParameters.corners,
 		split: page.splitParameters,
-		correction: page.correctionParameters,
+		correction: curveFailed
+			? { ...page.correctionParameters, autoCurve: 0 }
+			: page.correctionParameters,
+		grid: page.curveGrid,
 		mask: page.repairMask,
+		repaired,
 		detectFingers: false,
 		...size,
 	};
 }
+
+export const getRepairedImage = async (page: PageRecord): Promise<Blob | null> =>
+	(page.repairedImageId && (await getImage(page.repairedImageId))) || null;
+
+/** 中止したら、結果を待たずに戻る */
+const orAborted = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> =>
+	new Promise((resolve, reject) => {
+		signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+		work.then(resolve, reject);
+	});
 
 /** 失敗の種類をページに記録する。保存の失敗だけは画面全体で知らせる */
 async function renderPage(pageId: string, signal: AbortSignal): Promise<void> {
@@ -61,11 +79,13 @@ async function renderPage(pageId: string, signal: AbortSignal): Promise<void> {
 		}
 
 		const size = QUALITY[(await getSettings()).outputQuality];
-		const result = await engine.render(original, {
-			...renderRequest(page, size),
+		const request = {
+			...renderRequest(page, size, await getRepairedImage(page)),
 			maxSide: page.maxSideOverride ?? size.maxSide,
 			detectFingers: page.captureMode !== 'document' && page.repairState === 'none',
-		});
+		};
+		signal.throwIfAborted();
+		const result = await orAborted(engine.render(original, request), signal);
 		signal.throwIfAborted();
 		await saveRender(pageId, page.revision, result);
 	} catch (error) {
@@ -107,12 +127,16 @@ async function recognizePage(pageId: string, signal: AbortSignal): Promise<void>
 		aspect: width / height,
 	});
 	try {
-		await saveOcr(pageId, {
-			...arranged,
-			language,
-			confidence: output.confidence,
-			modelVersion: output.modelVersion,
-		});
+		await saveOcr(
+			pageId,
+			{
+				...arranged,
+				language,
+				confidence: output.confidence,
+				modelVersion: output.modelVersion,
+			},
+			page.processedImageId,
+		);
 	} catch (error) {
 		reportSaveFailure(error, () => useOcrQueue.getState().add([pageId]));
 		throw error;

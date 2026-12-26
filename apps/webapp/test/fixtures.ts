@@ -15,6 +15,8 @@ export const render = (changes: Partial<RenderResult> = {}): RenderResult => ({
 	width: 100,
 	height: 140,
 	finger: null,
+	grid: null,
+	curveFailure: null,
 	...changes,
 });
 
@@ -31,7 +33,9 @@ export const pageRecord = (changes: Partial<PageRecord> = {}): PageRecord => ({
 	cropParameters: { corners: FULL_QUAD, detected: { corners: FULL_QUAD, splitRatio: 0.5 } },
 	splitParameters: null,
 	correctionParameters: DEFAULT_CORRECTION,
+	curveGrid: null,
 	repairMask: [],
+	repairedImageId: null,
 	repairState: 'none',
 	issues: [],
 	resolvedIssues: [],
@@ -40,6 +44,6 @@ export const pageRecord = (changes: Partial<PageRecord> = {}): PageRecord => ({
 	revision: 0,
 	maxSideOverride: null,
 	createdAt: 0,
-	schemaVersion: 1,
+	schemaVersion: 2,
 	...changes,
 });

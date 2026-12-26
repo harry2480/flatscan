@@ -1,4 +1,6 @@
 import { db, newId } from './db';
+import { migrateRecord } from './migrate';
+import { imageIdsOfPage } from './pages';
 import {
 	type Folder,
 	type ImageRecord,
@@ -59,13 +61,7 @@ async function readAll(projectIds?: string[]) {
 	return { projects, pages, folders, ocrResults };
 }
 
-const imageIdsOf = (pages: PageRecord[]) => [
-	...new Set(
-		pages
-			.flatMap((p) => [p.originalImageId, p.processedImageId, p.thumbnailId])
-			.filter((id) => id !== null),
-	),
-];
+const imageIdsOf = (pages: PageRecord[]) => [...new Set(pages.flatMap(imageIdsOfPage))];
 
 export async function summarizeLibrary(): Promise<BackupSummary> {
 	return db.transaction(
@@ -132,6 +128,9 @@ async function readManifest(file: Blob): Promise<{ manifest: Manifest; body: num
 		throw new BackupError('truncated');
 	}
 	if (manifest.schemaVersion > SCHEMA_VERSION) throw new BackupError('version');
+	for (const list of [manifest.folders, manifest.projects, manifest.pages, manifest.ocrResults]) {
+		list.forEach(migrateRecord);
+	}
 	const last = manifest.images.at(-1);
 	if (last && body + last.offset + last.size > file.size) throw new BackupError('truncated');
 	return { manifest, body };
@@ -188,6 +187,7 @@ async function restoreManifest(file: Blob, manifest: Manifest, body: number): Pr
 					originalImageId: renew(page.originalImageId),
 					processedImageId: renewOrNull(page.processedImageId),
 					thumbnailId: renewOrNull(page.thumbnailId),
+					repairedImageId: renewOrNull(page.repairedImageId),
 					ocrResultId: renewOrNull(page.ocrResultId),
 				})),
 			);

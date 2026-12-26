@@ -120,6 +120,38 @@ test('一度開いた後はオフラインでも起動し、保存した本を�
 	await expect(page.getByText('1ページ')).toBeVisible();
 });
 
+test('端末内の AI で書籍のゆがみを直し、外部へ通信しない', async ({ page, baseURL }) => {
+	const external: string[] = [];
+	page.on('request', (request) => {
+		const url = request.url();
+		if (!/^(blob|data):/.test(url) && !url.startsWith(baseURL ?? '')) external.push(url);
+	});
+	await page.goto('/');
+	const photo = await createPhoto(page, { lines: TEXT });
+	await importPhotos(page, [{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: photo }]);
+	const book = bookHash(page);
+	await waitForProcessing(page);
+
+	await page.goto(`/${book}`);
+	await page.getByRole('link', { name: '1ページ', exact: true }).click();
+	await page.getByRole('button', { name: 'ゆがみ' }).click();
+	await expect(page.getByLabel('自動の強さ')).toHaveValue('100');
+	const grid = await page.evaluate(
+		() =>
+			new Promise<number[] | null>((resolve, reject) => {
+				const open = indexedDB.open('flatscan');
+				open.onerror = () => reject(open.error);
+				open.onsuccess = () => {
+					const all = open.result.transaction('pages').objectStore('pages').getAll();
+					all.onerror = () => reject(all.error);
+					all.onsuccess = () => resolve(all.result[0].curveGrid);
+				};
+			}),
+	);
+	expect(grid).toHaveLength(2 * 31 * 45);
+	expect(external).toEqual([]);
+});
+
 test('使うカメラを選べる', async ({ page, context }) => {
 	await context.grantPermissions(['camera']);
 	await page.goto('/#/capture');

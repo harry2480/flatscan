@@ -37,7 +37,9 @@ export async function applyCrop(
 		splitParameters:
 			splitRatio === null ? null : { side: p.splitParameters?.side ?? 'left', ratio: splitRatio },
 		// 範囲が変わると、前に塗った場所と確認項目は合わなくなる
+		curveGrid: null,
 		repairMask: [],
+		repairedImageId: null,
 		repairState: 'none',
 		issues: [],
 		resolvedIssues: [],
