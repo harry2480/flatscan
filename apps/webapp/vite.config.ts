@@ -12,6 +12,11 @@ export default defineConfig({
 			// 編集中に勝手に再読み込みしないよう、更新は次にアプリを開いたときに反映する
 			registerType: 'prompt',
 			includeAssets: ['icon.svg', 'apple-touch-icon.png'],
+			workbox: {
+				globPatterns: ['**/*.{js,css,html,svg,png}'],
+				// 画像処理の Worker（約 13MB）も、オフラインで使えるように最初に保存する
+				maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
+			},
 			manifest: {
 				name: 'FlatScan Web',
 				short_name: 'FlatScan',
