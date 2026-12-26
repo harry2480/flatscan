@@ -7,11 +7,13 @@
 ## コマンド
 
 ```sh
+pnpm models            # AI モデルの取得（webapp / server だけの指定も可）。初回と、scripts/models.json を変えたとき
 pnpm dev               # 開発サーバー起動
 pnpm verify            # lint → typecheck → unit test → depcruise
 pnpm test:unit         # Unit / React テスト
 pnpm build             # 本番ビルド
-pnpm test:e2e          # E2E テスト（先に pnpm build が必要）
+pnpm test:e2e          # E2E テスト（先に pnpm models webapp と pnpm build が必要）
+pnpm test:server       # AI サーバーの ruff と pytest（uv が必要）
 pnpm lint:fix          # ESLint / Prettier の自動修正
 pnpm knip              # 未使用コード検出
 scripts/loop-once.sh   # Loopを1回だけ実行
@@ -32,14 +34,16 @@ Loopを使う場合は [docs/loop-engineering.md](docs/loop-engineering.md) の�
 
 ## 現在の状態
 
-撮影・取り込みから補正、OCR、出力、バックアップまでの画面と処理が、ブラウザ内だけで動く。次は**未対応または暫定**で、完成したものとして扱わない。
+撮影・取り込みから補正、OCR、出力、バックアップまでが、ブラウザ内だけで動く。設定で同意すると、曲面補正・指の除去・OCR を任意のサーバー（`apps/server`）でも処理できる。撮影・取り込み時の自動処理は常に端末内で行い、サーバーへはボタンを押したときだけ送る。
 
-- **サーバー処理**: 未実装。設定画面で同意しても端末の中で処理し、画像は送らない。オフライン・タイムアウト・サーバーエラー・モデル読み込み失敗の画面は、表示だけがあり発生条件がない
-- **曲面補正**: 手動の反り補正だけ。自動補正（AI）はない
-- **指の検出・除去**: 肌色による検出と OpenCV の inpaint による暫定処理。AI モデルは未選定
-- **縦書き OCR**: Tesseract.js の `jpn_vert` で動くが、精度は未評価
-- **しきい値**: 自動撮影、ぶれ判定、影の軽減などは検証前の暫定値
+次は**未検証または暫定**で、完成したものとして扱わない。
+
+- **AI の精度**: 曲面補正（UVDoc）、指の検出（自作の小型モデル）、指の除去（LaMa）、サーバー OCR（RapidOCR）は、合成画像でしか確かめていない。実物の写真での評価は要件定義 11章の検証として残っている
+- **指の除去**: 端末内は紙の色で埋めるだけで、隠れた図や罫線は戻らない。サーバーの LaMa は文字に似た跡を描くことがあるため、画面で警告する
+- **OCR**: 縦書き、段組み、表の精度は未評価。表は罫線のあるものだけに対応する
+- **しきい値**: 自動撮影、ぶれ判定、影の軽減、明るさの自動調整などは検証前の暫定値
 - **動作確認**: Chromium の自動テストのみ。実機カメラ・Safari・Firefox は未確認
+- **サーバーの配置**: Docker イメージのビルドと、HTTPS での公開は未確認
 
 ## 絶対に守ること
 
@@ -131,4 +135,5 @@ AI モデルを採用する前に、コード・重み・依存物のライセ�
 - 画像処理・AI・出力・保存のコードは、画面と UI 状態に依存しない（`pnpm depcruise` が検証する）
 - 単体テストは対象と同じディレクトリに `*.test.ts(x)`、E2E は `apps/webapp/e2e/` に置く
 - ファイル名は kebab-case（`App.tsx` を除く）。`index.ts` のバレルエクスポートは禁止
+- サーバーの API を変えたら `apps/server/openapi.json` を書き出し直す（手順は [apps/server/README.md](apps/server/README.md)）
 - 構成やコマンドを変えたら、このファイルも同じ PR で更新する
