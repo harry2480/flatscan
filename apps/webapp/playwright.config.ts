@@ -4,7 +4,13 @@ export default defineConfig({
 	testDir: './e2e',
 	fullyParallel: true,
 	forbidOnly: !!process.env.CI,
-	use: { baseURL: 'http://localhost:4173' },
+	use: {
+		baseURL: 'http://localhost:4173',
+		// 実物の代わりに、Chromium が用意する映像をカメラとして使う
+		launchOptions: {
+			args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+		},
+	},
 	projects: [
 		{ name: 'pc-chrome', use: { ...devices['Desktop Chrome'] } },
 		{ name: 'android-chrome', use: { ...devices['Pixel 7'] } },
