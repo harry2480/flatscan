@@ -1,0 +1,410 @@
+{
+	"openapi": "3.1.0",
+	"info": {
+		"title": "FlatScan サーバー",
+		"description": "画像は処理の間だけメモリに置き、保存しません。",
+		"version": "1.0.0"
+	},
+	"paths": {
+		"/v1/status": {
+			"get": {
+				"summary": "Status",
+				"description": "つながるかと、アクセスキーが合っているかを確かめる。",
+				"operationId": "status_v1_status_get",
+				"responses": {
+					"200": {
+						"description": "Successful Response",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Status"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"HTTPBearer": []
+					}
+				]
+			}
+		},
+		"/v1/curve": {
+			"post": {
+				"summary": "Curve",
+				"description": "ページの曲がりを直すための格子を求める。",
+				"operationId": "curve_v1_curve_post",
+				"requestBody": {
+					"content": {
+						"multipart/form-data": {
+							"schema": {
+								"$ref": "#/components/schemas/Body_curve_v1_curve_post"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "Successful Response",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Curve"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "Validation Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HTTPValidationError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"HTTPBearer": []
+					}
+				]
+			}
+		},
+		"/v1/repair": {
+			"post": {
+				"summary": "Repair",
+				"description": "塗った範囲を周りに合わせて描き直す。隠れた内容を復元するものではない。",
+				"operationId": "repair_v1_repair_post",
+				"requestBody": {
+					"content": {
+						"multipart/form-data": {
+							"schema": {
+								"$ref": "#/components/schemas/Body_repair_v1_repair_post"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "Successful Response",
+						"content": {
+							"image/jpeg": {}
+						}
+					},
+					"422": {
+						"description": "Validation Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HTTPValidationError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"HTTPBearer": []
+					}
+				]
+			}
+		},
+		"/v1/ocr": {
+			"post": {
+				"summary": "Ocr",
+				"description": "文字と位置を読み取る。",
+				"operationId": "ocr_v1_ocr_post",
+				"requestBody": {
+					"content": {
+						"multipart/form-data": {
+							"schema": {
+								"$ref": "#/components/schemas/Body_ocr_v1_ocr_post"
+							}
+						}
+					},
+					"required": true
+				},
+				"responses": {
+					"200": {
+						"description": "Successful Response",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Text"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "Validation Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/HTTPValidationError"
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"HTTPBearer": []
+					}
+				]
+			}
+		}
+	},
+	"components": {
+		"schemas": {
+			"Body_curve_v1_curve_post": {
+				"properties": {
+					"image": {
+						"type": "string",
+						"format": "binary",
+						"contentMediaType": "application/octet-stream",
+						"title": "Image",
+						"description": "JPEG または PNG の画像"
+					}
+				},
+				"type": "object",
+				"required": [
+					"image"
+				],
+				"title": "Body_curve_v1_curve_post"
+			},
+			"Body_ocr_v1_ocr_post": {
+				"properties": {
+					"image": {
+						"type": "string",
+						"format": "binary",
+						"contentMediaType": "application/octet-stream",
+						"title": "Image",
+						"description": "JPEG または PNG の画像"
+					}
+				},
+				"type": "object",
+				"required": [
+					"image"
+				],
+				"title": "Body_ocr_v1_ocr_post"
+			},
+			"Body_repair_v1_repair_post": {
+				"properties": {
+					"image": {
+						"type": "string",
+						"format": "binary",
+						"contentMediaType": "application/octet-stream",
+						"title": "Image",
+						"description": "JPEG または PNG の画像"
+					},
+					"mask": {
+						"type": "string",
+						"format": "binary",
+						"contentMediaType": "application/octet-stream",
+						"title": "Mask",
+						"description": "同じ大きさの画像。白い部分を修復する"
+					}
+				},
+				"type": "object",
+				"required": [
+					"image",
+					"mask"
+				],
+				"title": "Body_repair_v1_repair_post"
+			},
+			"Box": {
+				"properties": {
+					"text": {
+						"type": "string",
+						"title": "Text"
+					},
+					"x": {
+						"type": "number",
+						"title": "X"
+					},
+					"y": {
+						"type": "number",
+						"title": "Y"
+					},
+					"width": {
+						"type": "number",
+						"title": "Width"
+					},
+					"height": {
+						"type": "number",
+						"title": "Height"
+					}
+				},
+				"type": "object",
+				"required": [
+					"text",
+					"x",
+					"y",
+					"width",
+					"height"
+				],
+				"title": "Box",
+				"description": "位置は画像に対する割合"
+			},
+			"Curve": {
+				"properties": {
+					"grid": {
+						"items": {
+							"type": "number"
+						},
+						"type": "array",
+						"title": "Grid"
+					}
+				},
+				"type": "object",
+				"required": [
+					"grid"
+				],
+				"title": "Curve"
+			},
+			"HTTPValidationError": {
+				"properties": {
+					"detail": {
+						"items": {
+							"$ref": "#/components/schemas/ValidationError"
+						},
+						"type": "array",
+						"title": "Detail"
+					}
+				},
+				"type": "object",
+				"title": "HTTPValidationError"
+			},
+			"Status": {
+				"properties": {
+					"status": {
+						"type": "string",
+						"const": "ok",
+						"title": "Status",
+						"default": "ok"
+					}
+				},
+				"type": "object",
+				"title": "Status"
+			},
+			"Text": {
+				"properties": {
+					"lines": {
+						"items": {
+							"$ref": "#/components/schemas/TextLine"
+						},
+						"type": "array",
+						"title": "Lines"
+					},
+					"confidence": {
+						"type": "integer",
+						"title": "Confidence"
+					},
+					"modelVersion": {
+						"type": "string",
+						"title": "Modelversion"
+					}
+				},
+				"type": "object",
+				"required": [
+					"lines",
+					"confidence",
+					"modelVersion"
+				],
+				"title": "Text"
+			},
+			"TextLine": {
+				"properties": {
+					"text": {
+						"type": "string",
+						"title": "Text"
+					},
+					"x": {
+						"type": "number",
+						"title": "X"
+					},
+					"y": {
+						"type": "number",
+						"title": "Y"
+					},
+					"width": {
+						"type": "number",
+						"title": "Width"
+					},
+					"height": {
+						"type": "number",
+						"title": "Height"
+					},
+					"words": {
+						"items": {
+							"$ref": "#/components/schemas/Box"
+						},
+						"type": "array",
+						"title": "Words"
+					}
+				},
+				"type": "object",
+				"required": [
+					"text",
+					"x",
+					"y",
+					"width",
+					"height",
+					"words"
+				],
+				"title": "TextLine"
+			},
+			"ValidationError": {
+				"properties": {
+					"loc": {
+						"items": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "integer"
+								}
+							]
+						},
+						"type": "array",
+						"title": "Location"
+					},
+					"msg": {
+						"type": "string",
+						"title": "Message"
+					},
+					"type": {
+						"type": "string",
+						"title": "Error Type"
+					},
+					"input": {
+						"title": "Input"
+					},
+					"ctx": {
+						"type": "object",
+						"title": "Context"
+					}
+				},
+				"type": "object",
+				"required": [
+					"loc",
+					"msg",
+					"type"
+				],
+				"title": "ValidationError"
+			}
+		},
+		"securitySchemes": {
+			"HTTPBearer": {
+				"type": "http",
+				"scheme": "bearer"
+			}
+		}
+	}
+}

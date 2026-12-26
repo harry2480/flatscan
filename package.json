@@ -4,6 +4,7 @@
 	"type": "module",
 	"packageManager": "pnpm@10.18.1",
 	"scripts": {
+		"models": "node scripts/fetch-models.mjs",
 		"dev": "pnpm --filter webapp dev",
 		"build": "pnpm --filter webapp build",
 		"preview": "pnpm --filter webapp preview",
@@ -15,6 +16,7 @@
 		"test:coverage": "pnpm --filter webapp test:coverage",
 		"test:e2e": "pnpm --filter webapp test:e2e",
 		"depcruise": "pnpm --filter webapp depcruise",
+		"test:server": "cd apps/server && uv run ruff check . && uv run ruff format --check . && uv run pytest -q",
 		"knip": "knip",
 		"merge": "bash scripts/merge-pr.sh",
 		"prepare": "simple-git-hooks"
