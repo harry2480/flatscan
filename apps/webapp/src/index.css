@@ -39,7 +39,10 @@
 	--radius-md: calc(var(--radius) - 2px);
 	--radius-lg: var(--radius);
 	--radius-xl: calc(var(--radius) + 4px);
-	--font-sans: 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
+	/* 外部のフォントは読み込まない（ローカルモードとオフラインのため） */
+	--font-sans:
+		-apple-system, 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
+	--font-serif: 'Hiragino Mincho ProN', 'Noto Serif JP', 'Yu Mincho', serif;
 
 	/* --- 追加カスタムカラー --- */
 	--color-primary-hover: var(--primary-hover);
@@ -54,6 +57,15 @@
 	--color-teal: var(--primary);
 	--color-teal-hover: var(--primary-hover);
 	--color-teal-bg: var(--primary-bg);
+
+	--color-canvas: var(--canvas);
+	--color-cover: var(--cover);
+	--color-success: var(--success);
+	--color-failure: var(--failure);
+	--color-attention: var(--attention);
+	--color-guess: var(--guess);
+	--color-camera: var(--camera);
+	--color-camera-frame: var(--camera-frame);
 
 	/* テーブルヘッダー背景 */
 	--color-table-header-bg: var(--table-header-bg);
@@ -83,27 +95,27 @@
 	--radius: 0.625rem;
 
 	/* ブランド */
-	--primary: oklch(0.637 0.098 180.7);
-	--primary-foreground: oklch(1 0 0);
+	--primary: #0058c7;
+	--primary-foreground: #ffffff;
 
 	/* ニュートラル */
-	--background: oklch(0.978 0.003 247.8);
-	--foreground: oklch(0.205 0.03 275.7);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.205 0.03 275.7);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.205 0.03 275.7);
-	--secondary: oklch(0.97 0 0);
-	--secondary-foreground: oklch(0.205 0.03 275.7);
-	--muted: oklch(0.97 0 0);
-	--muted-foreground: oklch(0.555 0.022 256.8);
-	--accent: oklch(0.97 0 0);
-	--accent-foreground: oklch(0.205 0.03 275.7);
-	--destructive: oklch(0.577 0.195 27.3);
-	--destructive-foreground: oklch(0.577 0.195 27.3);
-	--border: oklch(0.906 0.003 247.8);
-	--input: oklch(0.906 0.003 247.8);
-	--ring: oklch(0.637 0.098 180.7);
+	--background: #f2f2f7;
+	--foreground: #1c1c1e;
+	--card: #ffffff;
+	--card-foreground: #1c1c1e;
+	--popover: #ffffff;
+	--popover-foreground: #1c1c1e;
+	--secondary: #e3e3e8;
+	--secondary-foreground: #1c1c1e;
+	--muted: #e3e3e8;
+	--muted-foreground: #5c5c61;
+	--accent: #e9e9ee;
+	--accent-foreground: #1c1c1e;
+	--destructive: #b42318;
+	--destructive-foreground: #ffffff;
+	--border: #dedee3;
+	--input: #dedee3;
+	--ring: #0058c7;
 
 	/* チャートカラー（既存維持） */
 	--chart-1: oklch(0.646 0.222 41.116);
@@ -113,21 +125,31 @@
 	--chart-5: oklch(0.769 0.188 70.08);
 
 	/* サイドバー */
-	--sidebar: oklch(1 0 0);
-	--sidebar-foreground: oklch(0.205 0.03 275.7);
-	--sidebar-primary: oklch(0.637 0.098 180.7);
+	--sidebar: #e9e9ee;
+	--sidebar-foreground: #1c1c1e;
+	--sidebar-primary: #0058c7;
 	--sidebar-primary-foreground: oklch(1 0 0);
-	--sidebar-accent: oklch(0.952 0.024 180.7);
-	--sidebar-accent-foreground: oklch(0.637 0.098 180.7);
-	--sidebar-border: oklch(0.906 0.003 247.8);
-	--sidebar-ring: oklch(0.637 0.098 180.7);
+	--sidebar-accent: #ffffff;
+	--sidebar-accent-foreground: #1c1c1e;
+	--sidebar-border: #dedee3;
+	--sidebar-ring: #0058c7;
 
 	/* === 追加カスタム変数 === */
-	--primary-hover: oklch(0.547 0.085 180.7);
-	--primary-bg: oklch(0.952 0.024 180.7);
-	--warning: oklch(0.739 0.145 75.2);
-	--warning-bg: oklch(0.975 0.055 95.2);
+	--primary-hover: #004aa8;
+	--primary-bg: #e5eefa;
+	--warning: #6b4700;
+	--warning-bg: #ffedb8;
 	--destructive-bg: oklch(0.91 0.05 27.3);
+
+	/* スキャン画面 */
+	--canvas: #e6e5e0; /* ページ画像の背景 */
+	--cover: #fffefb; /* 本の表紙 */
+	--success: #0b5c31;
+	--failure: #9b1c11;
+	--attention: #c77700; /* 要確認の点 */
+	--guess: #8a4b00; /* 修復した範囲の点線 */
+	--camera: #121211;
+	--camera-frame: #ffc247;
 
 	/* テーブルヘッダー背景 */
 	--table-header-bg: rgba(232, 234, 237, 0.3);
@@ -181,7 +203,24 @@
 	* {
 		@apply border-border;
 	}
+	html {
+		@apply h-full;
+	}
 	body {
-		@apply bg-background text-foreground;
+		@apply h-full overflow-hidden bg-background text-foreground;
+	}
+	#root {
+		@apply h-full pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)];
+	}
+	input[type='range'],
+	input[type='checkbox'] {
+		accent-color: var(--primary);
+	}
+	:focus-visible {
+		@apply outline-2 outline-offset-2 outline-ring;
+	}
+	input:focus-visible,
+	textarea:focus-visible {
+		@apply -outline-offset-2;
 	}
 }

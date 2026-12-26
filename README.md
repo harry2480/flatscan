@@ -4,7 +4,7 @@
 
 画像とデータはブラウザ内に保存し、クラウドへの保存や同期は行いません。
 
-> 現在はアプリの土台だけがある状態で、スキャン機能は未実装です。
+> 撮影・取り込み、補正、OCR、PDF などの出力、バックアップがブラウザ内だけで動きます。サーバー処理と自動の曲面補正は未実装で、指の検出・除去は暫定的な処理です。実機カメラ・Safari・Firefox では未確認です。
 
 ## はじめかた
 
@@ -33,9 +33,9 @@ E2E テストを初めて実行するときは、`pnpm --filter webapp exec play
 
 ## 技術スタック
 
-React / TypeScript / Vite / Tailwind CSS / shadcn/ui / vite-plugin-pwa
+React / TypeScript / Vite / Tailwind CSS / shadcn/ui / vite-plugin-pwa / Zustand
 
-画像処理（OpenCV.js）、状態管理（Zustand）、保存（Dexie.js）、AI、PDF 生成などのライブラリは、該当する機能の実装時に追加します。
+画像処理は OpenCV.js、OCR は Tesseract.js、保存は Dexie.js、出力は pdf-lib と JSZip を使います。
 
 ## ドキュメント
 

@@ -64,8 +64,8 @@ export default defineConfig({
 				description: '書籍・書類をブラウザで電子化する個人用ドキュメントスキャナー',
 				lang: 'ja',
 				display: 'standalone',
-				background_color: '#f7f8f9',
-				theme_color: '#f7f8f9',
+				background_color: '#f2f2f7',
+				theme_color: '#f2f2f7',
 				icons: [
 					{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
 					{ src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
