@@ -6,7 +6,16 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-	{ ignores: ['**/dist', '**/dev-dist', '**/coverage', '**/playwright-report', '**/test-results'] },
+	{
+		ignores: [
+			'**/dist',
+			'**/dev-dist',
+			'**/coverage',
+			'**/playwright-report',
+			'**/test-results',
+			'**/.venv',
+		],
+	},
 	js.configs.recommended,
 	tseslint.configs.recommended,
 	{
@@ -18,6 +27,10 @@ export default tseslint.config(
 		// shadcn/ui の生成コードは variants などをコンポーネントと一緒に export する
 		files: ['apps/webapp/src/components/ui/**'],
 		rules: { 'react-refresh/only-export-components': 'off' },
+	},
+	{
+		files: ['scripts/**/*.mjs'],
+		languageOptions: { globals: globals.node },
 	},
 	{
 		files: ['**/*.cjs'],

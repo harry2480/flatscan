@@ -32,18 +32,40 @@ jobs:
       - run: pnpm --filter webapp exec playwright install --with-deps chromium
       - run: pnpm test:e2e
 
+  server:
+    name: サーバーの検証
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/server
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - run: pip install uv
+      - run: uv sync --frozen
+      # モデルを使うテストは、モデルがない CI では飛ばす
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
   ci-status:
     name: CI ステータス確認
     if: always()
-    needs: [verify]
+    needs: [verify, server]
     runs-on: ubuntu-latest
     steps:
       - name: 検証の成功を確認
         env:
           VERIFY_RESULT: ${{ needs.verify.result }}
+          SERVER_RESULT: ${{ needs.server.result }}
         run: |
-          if [ "$VERIFY_RESULT" != "success" ]; then
-            echo "CI検証結果: $VERIFY_RESULT"
+          if [ "$VERIFY_RESULT" != "success" ] || [ "$SERVER_RESULT" != "success" ]; then
+            echo "CI検証結果: $VERIFY_RESULT / サーバー: $SERVER_RESULT"
             exit 1
           fi
           echo "CI検証に成功しました"

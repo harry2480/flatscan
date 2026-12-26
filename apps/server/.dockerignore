@@ -1,0 +1,6 @@
+**
+!pyproject.toml
+!uv.lock
+!flatscan_server/**
+!models/*.onnx
+**/__pycache__

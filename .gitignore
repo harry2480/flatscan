@@ -18,3 +18,13 @@ settings.local.json
 
 .vscode/settings.json
 .vercel
+
+# 取得した AI モデル
+apps/webapp/public/models/
+apps/server/models/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
