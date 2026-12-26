@@ -1,23 +1,121 @@
-import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { expect, type Page, test } from '@playwright/test';
+import { createPhoto } from './photos';
 
-test('ホーム画面を表示し、外部へ通信しない', async ({ page, baseURL }) => {
+const TEXT = ['Hello FlatScan 2026', 'The quick brown fox', 'jumps over the lazy dog'];
+
+async function importPhotos(
+	page: Page,
+	files: { name: string; mimeType: string; buffer: Buffer }[],
+	mode = '書籍',
+) {
+	await page.goto('/#/import');
+	await page.getByLabel(/写真を選ぶ/).setInputFiles(files);
+	await page.getByRole('button', { name: mode, exact: true }).click();
+	await page.getByRole('button', { name: /件を追加する/ }).click();
+	await page.waitForURL(/#\/book\//);
+}
+
+const bookHash = (page: Page) => new URL(page.url()).hash.split('/').slice(0, 3).join('/');
+
+/** 補正が終わるまで待つ */
+async function waitForProcessing(page: Page) {
+	await page.goto(`/#/progress`);
+	await expect(page.getByText('処理が終わりました')).toBeVisible({ timeout: 60_000 });
+}
+
+test('本棚を表示し、外部へ通信しない', async ({ page, baseURL }) => {
 	const external: string[] = [];
 	page.on('request', (request) => {
-		if (!request.url().startsWith(baseURL ?? '')) external.push(request.url());
+		const url = request.url();
+		if (!/^(blob|data):/.test(url) && !url.startsWith(baseURL ?? '')) external.push(url);
 	});
 
 	await page.goto('/');
 
-	await expect(page.getByRole('heading', { level: 1, name: 'FlatScan Web' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: '本棚' })).toBeVisible();
 	expect(external).toEqual([]);
 });
 
-test('一度開いた後はオフラインでも起動できる', async ({ page, context }) => {
+test('写真を取り込み、補正して PDF を保存できる', async ({ page, baseURL }) => {
+	const external: string[] = [];
+	page.on('request', (request) => {
+		const url = request.url();
+		if (!/^(blob|data):/.test(url) && !url.startsWith(baseURL ?? '')) external.push(url);
+	});
 	await page.goto('/');
+	const photo = await createPhoto(page, { lines: TEXT });
+
+	await page.goto('/#/import');
+	await page.getByLabel(/写真を選ぶ/).setInputFiles([
+		{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: photo },
+		{ name: 'memo.heic', mimeType: 'image/heic', buffer: Buffer.from('heic') },
+		{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('broken') },
+	]);
+	await expect(page.getByText('対応していない形式')).toBeVisible();
+	await expect(page.getByText('画像が壊れています')).toBeVisible();
+	await page.getByRole('button', { name: '1件を追加する' }).click();
+	await page.waitForURL(/#\/book\//);
+	const book = bookHash(page);
+	await waitForProcessing(page);
+
+	await page.goto(`/${book}/export`);
+	await expect(page.getByText('1ページをPDFにします')).toBeVisible();
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', { name: '保存する' }).click();
+	const file = await download;
+	expect(file.suggestedFilename()).toMatch(/\.pdf$/);
+	expect((await readFile(await file.path())).subarray(0, 5).toString()).toBe('%PDF-');
+	await expect(page.getByText(/保存しました/)).toBeVisible();
+	expect(external).toEqual([]);
+});
+
+test('見開きの写真を左右 2 ページに分ける', async ({ page }) => {
+	await page.goto('/');
+	const photo = await createPhoto(page, { lines: TEXT, spread: true });
+	await importPhotos(
+		page,
+		[{ name: 'spread.jpg', mimeType: 'image/jpeg', buffer: photo }],
+		'見開き',
+	);
+	const book = bookHash(page);
+	await waitForProcessing(page);
+
+	await page.goto(`/${book}/export`);
+	await expect(page.getByText('2ページをPDFにします')).toBeVisible();
+});
+
+test('文字を読み取り、本の中を検索できる', async ({ page }) => {
+	test.setTimeout(120_000);
+	await page.goto('/');
+	const photo = await createPhoto(page, { lines: TEXT });
+	await importPhotos(page, [{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: photo }]);
+	await waitForProcessing(page);
+	await page.goBack();
+	await page.getByRole('link', { name: '1ページ', exact: true }).click();
+	await page.getByRole('link', { name: '文字', exact: true }).last().click();
+	await page.getByRole('button', { name: '英語' }).click();
+	await page.getByRole('button', { name: '読み取る', exact: true }).click();
+	await expect(page.getByLabel('読み取った文字')).toHaveValue(/quick brown fox/, {
+		timeout: 90_000,
+	});
+
+	await page.goto('/#/search');
+	await page.getByLabel('本の文字を検索').fill('brown');
+	await expect(page.getByText('1件')).toBeVisible();
+});
+
+test('一度開いた後はオフラインでも起動し、保存した本を開ける', async ({ page, context }) => {
+	await page.goto('/');
+	const photo = await createPhoto(page, { lines: TEXT });
+	await importPhotos(page, [{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: photo }]);
+	await waitForProcessing(page);
 	await page.evaluate(() => navigator.serviceWorker.ready);
 
 	await context.setOffline(true);
+	await page.goto('/#/');
 	await page.reload();
 
-	await expect(page.getByRole('heading', { level: 1, name: 'FlatScan Web' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: '本棚' })).toBeVisible();
+	await expect(page.getByText('1ページ')).toBeVisible();
 });
