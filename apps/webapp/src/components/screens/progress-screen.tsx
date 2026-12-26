@@ -5,7 +5,13 @@ import { Button } from '@/components/ui/button';
 import { hrefTo } from '@/lib/router';
 import { cn } from '@/lib/utils';
 import { listProjects } from '@/storage/library';
-import { retryWithLowerQuality, useOcrQueue, useRenderQueue } from '@/stores/processing';
+import {
+	ocrPlaceOf,
+	type OcrPlace,
+	retryWithLowerQuality,
+	useOcrQueue,
+	useRenderQueue,
+} from '@/stores/processing';
 import { type QueueItem, queueProgress, type QueueState } from '@/stores/queue';
 
 type Names = Map<string, string>;
@@ -27,16 +33,23 @@ function QueueCards({
 	title,
 	queue,
 	names,
+	placeOf = () => 'local',
 	retry,
 }: {
 	title: string;
 	queue: QueueState;
 	names: Names;
+	placeOf?: (pageId: string) => OcrPlace;
 	retry: { label: string; note: string; run: (pageIds: string[]) => void };
 }) {
 	const { items, stopped, stop, resume } = queue;
 	if (items.length === 0) return null;
 	const { finished, total, active, failed } = queueProgress(items);
+	const current =
+		items.find((i) => i.status === 'running') ??
+		items.find((i) => i.status === 'waiting') ??
+		items[items.length - 1];
+	const resends = failed.some((item) => placeOf(item.pageId) === 'server');
 	const nameOf = (id: string) => names.get(id) ?? '削除したページ';
 	return (
 		<>
@@ -44,7 +57,8 @@ function QueueCards({
 				<CardTitle>{!active ? '処理が終わりました' : stopped ? '中止しました' : title}</CardTitle>
 				<ProgressBar label={title} value={finished / total} />
 				<Note>
-					{finished} / {total}ページ・端末の中で処理
+					{finished} / {total}ページ・
+					{placeOf(current.pageId) === 'server' ? 'サーバーで処理' : '端末の中で処理'}
 				</Note>
 				{active && !stopped && (
 					<Button variant="outline" onClick={stop}>
@@ -79,7 +93,7 @@ function QueueCards({
 						{retry.note}
 					</p>
 					<Button onClick={() => retry.run(failed.map((item) => item.pageId))}>
-						{retry.label}
+						{resends ? `画像を送って${retry.label}` : retry.label}
 					</Button>
 				</Card>
 			)}
@@ -124,6 +138,7 @@ export function ProgressScreen() {
 				title="文字を読み取っています"
 				queue={ocr}
 				names={names}
+				placeOf={ocrPlaceOf}
 				retry={{
 					label: 'もう一度読み取る',
 					note: 'の画像はそのまま残っています。',

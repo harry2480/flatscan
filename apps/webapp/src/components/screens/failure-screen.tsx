@@ -3,9 +3,11 @@ import { Button } from '@/components/ui/button';
 import { type FailureKind, hrefTo, navigate } from '@/lib/router';
 import { db } from '@/storage/db';
 import { applyCrop } from '@/stores/crop';
-import { curveEdit } from '@/stores/curve';
-import { applyEdit, useRenderQueue } from '@/stores/processing';
+import { useServerTask } from '@/components/parts/use-server-task';
+import { applyEdit } from '@/stores/processing';
 import { useSaveFailure } from '@/stores/save-failure';
+import { curveEdit } from '@/stores/curve';
+import { flattenOnServer } from '@/stores/server-tasks';
 
 interface FailureLayoutProps {
 	title: string;
@@ -88,6 +90,16 @@ const TEXTS: Record<FailureKind, { title: string; description: string; assurance
 		description: 'サーバーに送った一時データは削除を行います。',
 		assurance: '元の画像は残っています。',
 	},
+	denied: {
+		title: 'サーバーのアクセスキーが違います',
+		description: '設定で、アクセスキーを確かめてください。',
+		assurance: '元の画像は残っています。',
+	},
+	disabled: {
+		title: 'サーバーを使わない設定になっています',
+		description: '画像は送っていません。端末の中で処理するか、設定を変えてください。',
+		assurance: '元の画像は残っています。',
+	},
 };
 
 interface FailureScreenProps {
@@ -112,14 +124,38 @@ export function FailureScreen({ kind, bookId, pageId }: FailureScreenProps) {
 		if (pageId) await applyEdit([pageId], (page) => curveEdit(page, {}));
 		navigate(pageHref, { replace: true });
 	};
-	const processLocally = () => {
-		if (pageId) useRenderQueue.getState().add([pageId]);
-		navigate(hrefTo.plain('progress'));
+	const processLocally = async () => {
+		if (pageId) {
+			await applyEdit([pageId], (page) => ({
+				...curveEdit(page, { autoCurve: 100 }),
+				curveGrid: null,
+			}));
+		}
+		navigate(pageHref, { replace: true });
 	};
+	const task = useServerTask();
+	const sendAgain = () =>
+		void task.run(
+			async (signal) => {
+				const page = pageId ? await db.pages.get(pageId) : undefined;
+				if (page) await flattenOnServer(page, signal);
+				navigate(pageHref, { replace: true });
+			},
+			(reason) => at && navigate(hrefTo.failure(reason, at), { replace: true }),
+		);
 	const action = (label: string, run: () => void, primary = true) => (
 		<Button size="lg" variant={primary ? 'default' : 'outline'} onClick={run}>
 			{label}
 		</Button>
+	);
+
+	const localOrSettings = (
+		<>
+			{action('端末の中で処理する', () => void processLocally(), false)}
+			<LinkButton href={hrefTo.plain('settings')} primary>
+				設定を開く
+			</LinkButton>
+		</>
 	);
 
 	const actions: Record<FailureKind, ReactNode> = {
@@ -154,21 +190,24 @@ export function FailureScreen({ kind, bookId, pageId }: FailureScreenProps) {
 		offline: (
 			<>
 				<LinkButton href={bookHref}>あとでやり直す</LinkButton>
-				{action('端末の中で処理する', processLocally)}
+				{action('端末の中で処理する', () => void processLocally())}
 			</>
 		),
 		timeout: (
 			<>
 				<LinkButton href={bookHref}>中止する</LinkButton>
-				{action('端末の中で処理する', processLocally)}
+				{action('端末の中で処理する', () => void processLocally(), false)}
+				{task.running ? action('送信を止める', task.stop) : action('もう一度送る', sendAgain)}
 			</>
 		),
 		server: (
 			<>
 				<LinkButton href={pageHref}>戻る</LinkButton>
-				{action('端末の中で処理する', processLocally)}
+				{action('端末の中で処理する', () => void processLocally())}
 			</>
 		),
+		denied: localOrSettings,
+		disabled: localOrSettings,
 	};
 
 	return (

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-export type FailureKind = 'detect' | 'split' | 'curve' | 'model' | 'offline' | 'timeout' | 'server';
+export type FailureKind =
+	'detect' | 'split' | 'curve' | 'model' | 'offline' | 'timeout' | 'server' | 'denied' | 'disabled';
 
 const BOOK_VIEWS = ['reorder', 'export'] as const;
 const PAGE_VIEWS = ['crop', 'tone', 'mask', 'text'] as const;
@@ -13,6 +14,8 @@ const FAILURES: readonly string[] = [
 	'offline',
 	'timeout',
 	'server',
+	'denied',
+	'disabled',
 ] satisfies FailureKind[];
 
 export type PageView = (typeof PAGE_VIEWS)[number];

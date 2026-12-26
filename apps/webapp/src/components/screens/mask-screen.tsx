@@ -1,16 +1,20 @@
 import { type PointerEvent, useMemo, useRef, useState } from 'react';
 import { RangeRow, Segmented, TwoColumns, WarningCard } from '@/components/parts/controls';
 import { ToolFrame } from '@/components/parts/frame';
-import { useHistory, useImageUrl } from '@/components/parts/hooks';
+import { useHistory, useImageUrl, useSettings } from '@/components/parts/hooks';
 import { repairBounds } from '@/components/parts/repair-bounds';
 import { FitBox } from '@/components/parts/page-image';
 import { usePreview } from '@/components/parts/use-preview';
+import { useServerTask } from '@/components/parts/use-server-task';
 import { Button } from '@/components/ui/button';
 import { rotatePoint, unrotatePoint } from '@/imaging/geometry';
 import type { MaskDot } from '@/imaging/types';
 import { hrefTo, navigate } from '@/lib/router';
 import type { PageRecord } from '@/storage/types';
-import { applyEdit } from '@/stores/processing';
+import { newId } from '@/storage/db';
+import { applyEdit, SERVER_REASONS } from '@/stores/processing';
+import { usesServer } from '@/stores/server-access';
+import { repairWithServer } from '@/stores/server-tasks';
 
 const NO_MASK: MaskDot[] = [];
 
@@ -30,6 +34,11 @@ export function MaskScreen({ page }: { page: PageRecord }) {
 	const [size, setSize] = useState(50);
 	const [reviewing, setReviewing] = useState(false);
 	const [original, setOriginal] = useState(false);
+	/** サーバーの AI で描き直した画像。null は紙の色で埋める */
+	const [repaired, setRepaired] = useState<Blob | null>(null);
+	const [problem, setProblem] = useState<string | null>(null);
+	const server = usesServer(useSettings(), 'repair');
+	const task = useServerTask();
 	const painting = useRef(false);
 
 	// 塗る間は、修復する前の画像を見せる
@@ -39,7 +48,7 @@ export function MaskScreen({ page }: { page: PageRecord }) {
 	);
 	const after = usePreview(
 		page,
-		useMemo(() => (reviewing ? { repairMask: dots } : null), [reviewing, dots]),
+		useMemo(() => (reviewing ? { repairMask: dots, repaired } : null), [reviewing, dots, repaired]),
 	);
 	const saved = useImageUrl(page.processedImageId ?? page.originalImageId);
 	const beforeUrl = page.repairMask.length > 0 ? before.url : saved;
@@ -70,9 +79,24 @@ export function MaskScreen({ page }: { page: PageRecord }) {
 	const bounds = showAfter ? repairBounds({ ...page, repairMask: dots }) : null;
 
 	const accept = async () => {
-		await applyEdit([page.id], () => ({ repairMask: dots, repairState: 'accepted' }));
+		const image = repaired ? { id: newId(), blob: repaired } : undefined;
+		await applyEdit(
+			[page.id],
+			() => ({ repairMask: dots, repairedImageId: image?.id ?? null, repairState: 'accepted' }),
+			image,
+		);
 		navigate(back);
 	};
+	const review = (image: Blob | null) => {
+		setProblem(null);
+		setRepaired(image);
+		setReviewing(true);
+	};
+	const sendToServer = () =>
+		void task.run(
+			async (signal) => review(await repairWithServer(page, dots, signal)),
+			(reason) => setProblem(SERVER_REASONS[reason]),
+		);
 
 	return (
 		<ToolFrame
@@ -135,7 +159,9 @@ export function MaskScreen({ page }: { page: PageRecord }) {
 				<>
 					<WarningCard>
 						<p className="text-[13px] leading-[1.7] font-bold text-warning">
-							点線の中は周りの色で埋めています。隠れていた文字は戻りません。元の本と見比べてください。
+							{repaired
+								? '点線の中はAIが想像で描いたものです。文字や図に見えても、元の内容ではありません。元の本と見比べてください。'
+								: '点線の中は周りの色で埋めています。隠れていた文字は戻りません。元の本と見比べてください。'}
 						</p>
 					</WarningCard>
 					{after.failed && (
@@ -185,13 +211,33 @@ export function MaskScreen({ page }: { page: PageRecord }) {
 							すべて解除
 						</Button>
 					</TwoColumns>
+					{problem && (
+						<p role="alert" className="text-[13px] leading-[1.7] text-destructive">
+							{problem}。塗った範囲は残っています。もう一度送るか、紙の色で消してください。
+						</p>
+					)}
 					<Button
 						className="min-h-12 flex-none"
-						disabled={dots.length === 0}
-						onClick={() => setReviewing(true)}
+						disabled={dots.length === 0 || task.running}
+						onClick={() => review(null)}
 					>
-						塗った範囲を消してみる
+						{server ? '紙の色で消してみる' : '塗った範囲を消してみる'}
 					</Button>
+					{server &&
+						(task.running ? (
+							<Button variant="outline" className="min-h-12 flex-none" onClick={task.stop}>
+								<span role="status">サーバーで処理中…</span>中止する
+							</Button>
+						) : (
+							<Button
+								variant="outline"
+								className="min-h-12 flex-none"
+								disabled={dots.length === 0}
+								onClick={sendToServer}
+							>
+								画像を送ってサーバーのAIで消す
+							</Button>
+						))}
 				</>
 			)}
 		</ToolFrame>
