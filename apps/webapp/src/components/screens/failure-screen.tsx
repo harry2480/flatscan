@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { type FailureKind, hrefTo, navigate } from '@/lib/router';
 import { db } from '@/storage/db';
 import { applyCrop } from '@/stores/crop';
+import { curveEdit } from '@/stores/curve';
 import { applyEdit, useRenderQueue } from '@/stores/processing';
 import { useSaveFailure } from '@/stores/save-failure';
 
@@ -108,7 +109,7 @@ export function FailureScreen({ kind, bookId, pageId }: FailureScreenProps) {
 		navigate(pageHref, { replace: true });
 	};
 	const retry = async () => {
-		if (pageId) await applyEdit([pageId], () => ({ maxSideOverride: null }));
+		if (pageId) await applyEdit([pageId], (page) => curveEdit(page, {}));
 		navigate(pageHref, { replace: true });
 	};
 	const processLocally = () => {

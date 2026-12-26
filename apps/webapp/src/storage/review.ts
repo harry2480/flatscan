@@ -24,6 +24,8 @@ export function issueLabel(issue: PageIssue): string {
 			return '枠が見つかりません';
 		case 'split':
 			return '左右の境目が不明です';
+		case 'curve':
+			return 'ゆがみを直せませんでした';
 		case 'failed':
 			return '処理できませんでした';
 	}

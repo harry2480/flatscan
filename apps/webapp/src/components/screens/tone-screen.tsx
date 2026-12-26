@@ -49,6 +49,7 @@ export function ToneScreen({ book, page }: { book: Book; page: PageRecord }) {
 				...tone,
 				rotation: p.correctionParameters.rotation,
 				curve: p.correctionParameters.curve,
+				autoCurve: p.correctionParameters.autoCurve,
 			},
 		}));
 		const target = {
@@ -90,6 +91,11 @@ export function ToneScreen({ book, page }: { book: Book; page: PageRecord }) {
 			{slider('brightness', '明るさ')}
 			{slider('contrast', 'コントラスト')}
 			<div className="flex flex-none flex-wrap gap-x-3.5">
+				<CheckRow
+					label="明るさを自動で整える"
+					checked={tone.autoTone}
+					onChange={(autoTone) => change({ autoTone })}
+				/>
 				<CheckRow
 					label="影を軽くする"
 					checked={tone.removeShadow}

@@ -1,4 +1,14 @@
-import type { CorrectionParameters, MaskDot, Point, Quad, Side, SplitParameters } from './types';
+import {
+	type CorrectionParameters,
+	type CurveGrid,
+	GRID_COLS,
+	GRID_ROWS,
+	type MaskDot,
+	type Point,
+	type Quad,
+	type Side,
+	type SplitParameters,
+} from './types';
 
 const lerp = (a: Point, b: Point, t: number): Point => ({
 	x: a.x + (b.x - a.x) * t,
@@ -87,4 +97,23 @@ export function insetQuad(quad: Quad, by: { x: number; y: number }): Quad {
 		x: toward(p.x, by.x, i === 0 || i === 3 ? 1 : -1),
 		y: toward(p.y, by.y, i < 2 ? 1 : -1),
 	})) as Quad;
+}
+
+/** 格子が紙面を大きく欠かさず、折り返しもないか。検証前の暫定値 */
+const GRID_MIN_COVER = 0.75;
+
+export function isUsableGrid(grid: CurveGrid): boolean {
+	const count = GRID_COLS * GRID_ROWS;
+	if (grid.length !== count * 2 || !grid.every(Number.isFinite)) return false;
+	const x = (row: number, col: number) => grid[row * GRID_COLS + col];
+	const y = (row: number, col: number) => grid[count + row * GRID_COLS + col];
+	for (let row = 0; row < GRID_ROWS; row++) {
+		if (x(row, GRID_COLS - 1) - x(row, 0) < GRID_MIN_COVER) return false;
+		for (let col = 1; col < GRID_COLS; col++) if (x(row, col) <= x(row, col - 1)) return false;
+	}
+	for (let col = 0; col < GRID_COLS; col++) {
+		if (y(GRID_ROWS - 1, col) - y(0, col) < GRID_MIN_COVER) return false;
+		for (let row = 1; row < GRID_ROWS; row++) if (y(row, col) <= y(row - 1, col)) return false;
+	}
+	return true;
 }

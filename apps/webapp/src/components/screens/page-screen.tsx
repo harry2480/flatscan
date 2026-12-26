@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookTitle } from '@/components/parts/book-title';
-import { Note } from '@/components/parts/controls';
+import { Note, RangeRow } from '@/components/parts/controls';
 import { type Book, useIsDesktop } from '@/components/parts/hooks';
 import { Icon, type IconName } from '@/components/parts/icon';
 import { IssuePanel } from '@/components/parts/issue-panel';
@@ -14,6 +14,8 @@ import { needsCheck } from '@/storage/review';
 import type { PageRecord } from '@/storage/types';
 import { applyEdit } from '@/stores/processing';
 import { useSelectedPages, useSelection } from '@/stores/selection';
+import { curveEdit } from '@/stores/curve';
+import { useToast } from '@/stores/toast';
 
 const TOOLS: { view: Tool | 'curve'; label: string; icon: IconName }[] = [
 	{ view: 'crop', label: '切り抜き', icon: 'crop' },
@@ -24,31 +26,34 @@ const TOOLS: { view: Tool | 'curve'; label: string; icon: IconName }[] = [
 ];
 
 function CurvePanel({ page }: { page: PageRecord }) {
-	const [value, setValue] = useState(page.correctionParameters.curve);
+	const { curve, autoCurve } = page.correctionParameters;
+	/** 動かしている間の値。保存し終えたら空に戻す */
+	const [draft, setDraft] = useState<{ curve?: number; autoCurve?: number }>({});
+	const showToast = useToast((state) => state.show);
 	const commit = () => {
-		if (value === page.correctionParameters.curve) return;
-		void applyEdit([page.id], (p) => ({
-			correctionParameters: { ...p.correctionParameters, curve: value },
-		}));
+		const { curve: manual = curve, autoCurve: auto = autoCurve } = draft;
+		if (manual === curve && auto === autoCurve) return;
+		void applyEdit([page.id], (p) => curveEdit(p, draft)).then(() => setDraft({}));
+		if (page.repairMask.length > 0) {
+			showToast('紙面の位置が変わるため、指を消した範囲を外しました');
+		}
 	};
 	return (
 		<div className="flex flex-none flex-col gap-1 rounded-[14px] bg-card p-3">
-			<label className="flex min-h-11 items-center gap-3 text-[13px]">
-				補正の強さ
-				<input
-					type="range"
-					min={0}
-					max={100}
-					value={value}
-					onChange={(event) => setValue(event.target.valueAsNumber)}
-					onPointerUp={commit}
-					onKeyUp={commit}
-					onBlur={commit}
-					className="min-w-0 flex-1"
-				/>
-			</label>
+			<RangeRow
+				label="自動の強さ"
+				value={draft.autoCurve ?? autoCurve}
+				onChange={(value) => setDraft({ ...draft, autoCurve: value })}
+				onCommit={commit}
+			/>
+			<RangeRow
+				label="手で微調整"
+				value={draft.curve ?? curve}
+				onChange={(value) => setDraft({ ...draft, curve: value })}
+				onCommit={commit}
+			/>
 			<Note className="text-xs">
-				行の上下の反りを手で直します。中央が補正なしです。自動の補正はまだ使えません。
+				自動は左端が補正なしです。微調整は行の上下の反りを直し、中央が補正なしです。
 			</Note>
 		</div>
 	);
@@ -149,7 +154,7 @@ export function PageScreen({ book, page }: { book: Book; page: PageRecord }) {
 	const panel = curveOpen ? (
 		<CurvePanel key={page.id} page={page} />
 	) : (
-		<IssuePanel book={book} page={page} />
+		<IssuePanel key={page.id} book={book} page={page} />
 	);
 	const toolProps = (view: Tool | 'curve') =>
 		view === 'curve'

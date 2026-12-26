@@ -1,14 +1,15 @@
 import type {
 	ColorMode,
 	CorrectionParameters,
+	CurveGrid,
 	MaskDot,
 	PageIssue,
 	Quad,
 	SplitParameters,
 } from '@/imaging/types';
 
-/** 保存データの形式。変えるときは db.ts に移行処理を足す */
-export const SCHEMA_VERSION = 1;
+/** 保存データの形式。変えるときは migrate.ts に移行処理を足す */
+export const SCHEMA_VERSION = 2;
 
 export interface Folder {
 	id: string;
@@ -57,7 +58,11 @@ export interface PageRecord {
 	cropParameters: CropParameters | null;
 	splitParameters: SplitParameters | null;
 	correctionParameters: CorrectionParameters;
+	/** 曲面補正の格子。一度求めたら使い回し、切り抜く範囲が変わったら求め直す */
+	curveGrid: CurveGrid | null;
 	repairMask: MaskDot[];
+	/** サーバーの AI で修復した画像。ないときは周りの紙の色で埋める */
+	repairedImageId: string | null;
 	/** 修復結果の確認状況。review は採用前 */
 	repairState: 'none' | 'review' | 'accepted' | 'kept';
 	issues: PageIssue[];

@@ -1,4 +1,5 @@
 import { db, newId } from './db';
+import { imageIdsOfPage } from './pages';
 import { type Folder, type Project, SCHEMA_VERSION } from './types';
 
 export async function createProject(name: string, folderId: string | null = null): Promise<string> {
@@ -139,9 +140,7 @@ async function collect(keepUnlisted: boolean): Promise<void> {
 		const keptIds = new Set(kept.map((p) => p.id));
 		await db.pages.bulkDelete(pages.filter((p) => !keptIds.has(p.id)).map((p) => p.id));
 
-		const images = new Set(
-			kept.flatMap((p) => [p.originalImageId, p.processedImageId, p.thumbnailId]),
-		);
+		const images = new Set(kept.flatMap(imageIdsOfPage));
 		await db.images.bulkDelete(
 			(await db.images.toCollection().primaryKeys()).filter((id) => !images.has(id)),
 		);

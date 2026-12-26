@@ -5,7 +5,13 @@ import {
 	type RenderResult,
 } from '@/imaging/types';
 import { db, newId } from './db';
-import { type CaptureMode, type OcrResult, type PageRecord, SCHEMA_VERSION } from './types';
+import {
+	type CaptureMode,
+	type ImageRecord,
+	type OcrResult,
+	type PageRecord,
+	SCHEMA_VERSION,
+} from './types';
 
 export interface NewImage {
 	blob: Blob;
@@ -51,8 +57,15 @@ export async function addPages(
 				height: 0,
 				cropParameters: null,
 				splitParameters: null,
-				correctionParameters: { ...DEFAULT_CORRECTION, colorMode: options.colorMode },
+				correctionParameters: {
+					...DEFAULT_CORRECTION,
+					colorMode: options.colorMode,
+					// 書類は平らなことが多いため、本だけ最初から平らにする
+					autoCurve: options.mode === 'document' ? 0 : 100,
+				},
+				curveGrid: null,
 				repairMask: [],
+				repairedImageId: null,
 				repairState: 'none',
 				issues: [],
 				resolvedIssues: [],
@@ -77,6 +90,12 @@ export async function addPages(
 export async function getPages(pageIds: string[]): Promise<PageRecord[]> {
 	return (await db.pages.bulkGet(pageIds)).filter((p) => p !== undefined);
 }
+
+/** ページが使っているすべての画像。どれか 1 つでも漏れると、整理やバックアップで失われる */
+export const imageIdsOfPage = (page: PageRecord): string[] =>
+	[page.originalImageId, page.processedImageId, page.thumbnailId, page.repairedImageId].filter(
+		(id) => id !== null,
+	);
 
 export async function getImage(id: string): Promise<Blob | undefined> {
 	return (await db.images.get(id))?.blob;
@@ -134,7 +153,12 @@ export async function saveRender(
 			{ id: processedImageId, blob: result.image },
 			{ id: thumbnailId, blob: result.thumbnail },
 		]);
-		const issues = page.issues.filter((issue) => issue.kind !== 'failed');
+		const issues = page.issues.filter(
+			// 曲面補正の失敗は、補正できるまで残す
+			({ kind }) => kind !== 'failed' && (kind !== 'curve' || !result.grid),
+		);
+		if (result.curveFailure && !issues.some(({ kind }) => kind === 'curve'))
+			issues.push({ kind: 'curve', reason: result.curveFailure });
 		if (result.finger && page.repairState === 'none') {
 			const others = issues.filter((issue) => issue.kind !== 'finger');
 			issues.splice(0, issues.length, ...others, { kind: 'finger', ...result.finger });
@@ -145,7 +169,10 @@ export async function saveRender(
 			width: result.width,
 			height: result.height,
 			issues,
-			processingStatus: page.revision === revision ? 'done' : 'pending',
+			// 処理中に範囲が変わっていたら、求めた格子は合わない
+			...(page.revision === revision
+				? { processingStatus: 'done', curveGrid: result.grid }
+				: { processingStatus: 'pending' }),
 		});
 		// 複製したページが同じ画像を使っていることがある
 		const inUse = await db.pages
@@ -186,7 +213,9 @@ export type PageEdit = Partial<
 		| 'cropParameters'
 		| 'splitParameters'
 		| 'correctionParameters'
+		| 'curveGrid'
 		| 'repairMask'
+		| 'repairedImageId'
 		| 'repairState'
 		| 'resolvedIssues'
 		| 'issues'
@@ -195,13 +224,17 @@ export type PageEdit = Partial<
 	>
 >;
 
-/** 編集内容を保存する。画像を作り直す変更なら rerender を付ける */
+/**
+ * 編集内容を保存する。画像を作り直す変更なら rerender を付ける。
+ * image は編集後のページが使う画像。別々に保存すると、間に整理が走ったときに消える。
+ */
 export async function editPages(
 	pageIds: string[],
 	edit: (page: PageRecord) => PageEdit,
-	{ rerender }: { rerender: boolean },
+	{ rerender, image }: { rerender: boolean; image?: ImageRecord },
 ): Promise<void> {
-	await db.transaction('rw', db.pages, db.projects, async () => {
+	await db.transaction('rw', db.pages, db.projects, db.images, async () => {
+		if (image) await db.images.add(image);
 		const projectIds = new Set<string>();
 		await db.pages
 			.where('id')
@@ -250,7 +283,9 @@ export async function addOtherSide(pageId: string): Promise<string | null> {
 			splitParameters: { ...page.splitParameters, side },
 			processedImageId: null,
 			thumbnailId: null,
+			curveGrid: null,
 			repairMask: [],
+			repairedImageId: null,
 			repairState: 'none',
 			ocrResultId: null,
 			processingStatus: 'pending',
@@ -269,9 +304,11 @@ export async function getOcr(page: PageRecord): Promise<OcrResult | undefined> {
 	return page.ocrResultId ? db.ocrResults.get(page.ocrResultId) : undefined;
 }
 
+/** imageId は読み取った画像。保存するまでに差し替わっていたら、再確認を求める */
 export async function saveOcr(
 	pageId: string,
 	result: Pick<OcrResult, 'language' | 'text' | 'lines' | 'confidence' | 'modelVersion'>,
+	imageId?: string | null,
 ): Promise<void> {
 	await db.transaction('rw', db.pages, db.ocrResults, async () => {
 		const page = await db.pages.get(pageId);
@@ -281,7 +318,7 @@ export async function saveOcr(
 			...result,
 			id,
 			pageId,
-			stale: false,
+			stale: imageId !== undefined && imageId !== page.processedImageId,
 			updatedAt: Date.now(),
 			schemaVersion: SCHEMA_VERSION,
 		});

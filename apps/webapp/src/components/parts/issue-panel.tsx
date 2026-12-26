@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import type { PageIssue } from '@/imaging/types';
 import { hrefTo } from '@/lib/router';
 import { cn } from '@/lib/utils';
+import { curveEdit } from '@/stores/curve';
 import { editPages } from '@/storage/pages';
 import { cutMessage, needsCheck, openIssues } from '@/storage/review';
 import type { IssueKind, PageRecord } from '@/storage/types';
@@ -58,7 +59,11 @@ function FingerPanel({
 					<Button
 						variant="outline"
 						onClick={() =>
-							void applyEdit([page.id], () => ({ repairMask: [], repairState: 'none' }))
+							void applyEdit([page.id], () => ({
+								repairMask: [],
+								repairedImageId: null,
+								repairState: 'none',
+							}))
 						}
 					>
 						元に戻す
@@ -94,10 +99,56 @@ function FingerPanel({
 				</Button>
 				<Button
 					onClick={() =>
-						void applyEdit([page.id], () => ({ repairMask: issue.dots, repairState: 'review' }))
+						void applyEdit([page.id], () => ({
+							repairMask: issue.dots,
+							repairedImageId: null,
+							repairState: 'review',
+						}))
 					}
 				>
 					消してみる
+				</Button>
+			</TwoColumns>
+		</Panel>
+	);
+}
+
+function CurveIssuePanel({
+	page,
+	issue,
+}: {
+	page: PageRecord;
+	issue: Extract<PageIssue, { kind: 'curve' }>;
+}) {
+	return (
+		<Panel>
+			<WarningText>
+				{issue.reason === 'model'
+					? '画像を直すAIを読み込めず、ゆがみを直せませんでした'
+					: 'ゆがみを自動で直せませんでした'}
+			</WarningText>
+			<Note>ほかの補正は終わっています。「ゆがみ」で手でも直せます。</Note>
+			<TwoColumns>
+				<Button
+					variant="outline"
+					onClick={() =>
+						// 今の画像は補正なしで作ってあるため、作り直さない
+						void saving(() =>
+							editPages(
+								[page.id],
+								(p) => ({
+									correctionParameters: { ...p.correctionParameters, autoCurve: 0 },
+									issues: p.issues.filter(({ kind }) => kind !== 'curve'),
+								}),
+								{ rerender: false },
+							),
+						)
+					}
+				>
+					このまま
+				</Button>
+				<Button onClick={() => void applyEdit([page.id], (p) => curveEdit(p, {}))}>
+					もう一度試す
 				</Button>
 			</TwoColumns>
 		</Panel>
@@ -165,6 +216,8 @@ function OpenIssue({
 					</TwoColumns>
 				</Panel>
 			);
+		case 'curve':
+			return <CurveIssuePanel page={page} issue={issue} />;
 		case 'failed':
 			return (
 				<Panel>
@@ -209,7 +262,13 @@ export function IssuePanel({ book, page }: { book: Book; page: PageRecord }) {
 				<Button
 					variant="ghost"
 					className="underline"
-					onClick={() => void applyEdit([page.id], () => ({ repairMask: [], repairState: 'none' }))}
+					onClick={() =>
+						void applyEdit([page.id], () => ({
+							repairMask: [],
+							repairedImageId: null,
+							repairState: 'none',
+						}))
+					}
 				>
 					取り消す
 				</Button>

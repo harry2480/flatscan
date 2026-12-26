@@ -1,7 +1,8 @@
 // @vitest-environment node
 import 'fake-indexeddb/auto';
+import { Dexie } from 'dexie';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { analysis, render } from '../../test/fixtures';
+import { analysis, pageRecord, render } from '../../test/fixtures';
 import { BackupError, createBackup, openBackup, summarizeLibrary } from './backup';
 import { db } from './db';
 import {
@@ -23,13 +24,16 @@ import {
 	editOcrText,
 	editPages,
 	getImage,
+	getOcr,
 	getPages,
 	saveAnalysis,
 	saveOcr,
 	savePageFailure,
 	saveRender,
 } from './pages';
+import { migrateRecord } from './migrate';
 import { searchText } from './search';
+import type { PageRecord } from './types';
 
 const image = (name: string) => ({ name, blob: new Blob([name], { type: 'image/jpeg' }) });
 
@@ -283,5 +287,120 @@ describe('バックアップ', () => {
 			reason: 'truncated',
 		});
 		expect(await db.projects.count()).toBe(1);
+	});
+});
+
+describe('保存形式の移行', () => {
+	const old = () => {
+		const correctionParameters: Partial<PageRecord['correctionParameters']> = {
+			...pageRecord().correctionParameters,
+			brightness: 70,
+		};
+		delete correctionParameters.autoCurve;
+		delete correctionParameters.autoTone;
+		return { ...pageRecord(), correctionParameters, schemaVersion: 1 } as PageRecord;
+	};
+
+	it('前の形式のページは、仕上がりが変わらない値で補う', () => {
+		const page = old();
+
+		migrateRecord(page);
+
+		expect(page).toMatchObject({ schemaVersion: 2, curveGrid: null, repairedImageId: null });
+		expect(page.correctionParameters).toMatchObject({
+			brightness: 70,
+			autoCurve: 0,
+			autoTone: false,
+		});
+	});
+
+	it('前の版で保存したデータベースを、画像を変えずに開ける', async () => {
+		db.close();
+		await db.delete();
+		const before = new Dexie('flatscan');
+		before.version(1).stores({
+			folders: 'id, name',
+			projects: 'id, folderId, updatedAt',
+			pages: 'id, projectId, processingStatus',
+			images: 'id',
+			ocrResults: 'id, pageId',
+			settings: 'id',
+		});
+		await before.table('pages').add(old());
+		await before.table('images').add({ id: 'original', blob: new Blob(['photo']) });
+		before.close();
+
+		await db.open();
+
+		expect(await db.pages.get('page')).toMatchObject({
+			schemaVersion: 2,
+			originalImageId: 'original',
+			curveGrid: null,
+		});
+		expect(await (await getImage('original'))?.text()).toBe('photo');
+	});
+
+	it('今の形式のページは変えない', () => {
+		const page = pageRecord({ curveGrid: [1] });
+
+		migrateRecord(page);
+
+		expect(page).toEqual(pageRecord({ curveGrid: [1] }));
+	});
+});
+
+describe('AI で作った値の保存', () => {
+	const grid = [0.1, 0.2];
+
+	it('曲面補正の格子を残し、処理中に編集されていたら捨てる', async () => {
+		const { pageIds } = await bookWith('a', 'b');
+		await editPages([pageIds[1]], () => ({}), { rerender: true });
+
+		await saveRender(pageIds[0], 0, render({ grid }));
+		await saveRender(pageIds[1], 0, render({ grid }));
+
+		const [first, second] = await getPages(pageIds);
+		expect(first).toMatchObject({ curveGrid: grid, processingStatus: 'done' });
+		expect(second).toMatchObject({ curveGrid: null, processingStatus: 'pending' });
+	});
+
+	it('曲面補正の失敗を知らせ、次に成功したら消す', async () => {
+		const { pageIds } = await bookWith('a');
+
+		await saveRender(pageIds[0], 0, render({ curveFailure: 'model' }));
+		expect((await getPages(pageIds))[0].issues).toEqual([{ kind: 'curve', reason: 'model' }]);
+
+		// 補正なしで作り直しても、直っていないことは知らせ続ける
+		await saveRender(pageIds[0], 0, render());
+		expect((await getPages(pageIds))[0].issues).toEqual([{ kind: 'curve', reason: 'model' }]);
+
+		await saveRender(pageIds[0], 0, render({ grid }));
+		expect((await getPages(pageIds))[0].issues).toEqual([]);
+	});
+
+	it('読み取る間に画像が変わったら、文字の再確認を求める', async () => {
+		const { pageIds } = await bookWith('a');
+		await saveRender(pageIds[0], 0, render());
+		const [{ processedImageId }] = await getPages(pageIds);
+		await saveRender(pageIds[0], 0, render());
+
+		await saveOcr(pageIds[0], ocr('本文'), processedImageId);
+
+		expect(await getOcr((await getPages(pageIds))[0])).toMatchObject({ stale: true });
+	});
+
+	it('修復した画像を、整理で消さず、バックアップにも含める', async () => {
+		const { pageIds } = await bookWith('a');
+		const image = { id: 'repaired', blob: new Blob(['repaired']) };
+		await editPages(pageIds, () => ({ repairedImageId: image.id }), { rerender: false, image });
+
+		await collectGarbage();
+		await (await openBackup(await createBackup())).restore();
+
+		const pages = await db.pages.toArray();
+		expect(pages).toHaveLength(2);
+		for (const page of pages) {
+			expect(await (await getImage(page.repairedImageId ?? ''))?.text()).toBe('repaired');
+		}
 	});
 });

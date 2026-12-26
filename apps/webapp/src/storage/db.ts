@@ -1,4 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie';
+import { migrateRecord } from './migrate';
 import type { AppSettings, Folder, ImageRecord, OcrResult, PageRecord, Project } from './types';
 
 class FlatScanDatabase extends Dexie {
@@ -18,6 +19,11 @@ class FlatScanDatabase extends Dexie {
 			images: 'id',
 			ocrResults: 'id, pageId',
 			settings: 'id',
+		});
+		this.version(2).upgrade(async (tx) => {
+			for (const name of ['folders', 'projects', 'pages', 'ocrResults', 'settings']) {
+				await tx.table(name).toCollection().modify(migrateRecord);
+			}
 		});
 	}
 }

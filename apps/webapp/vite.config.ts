@@ -44,15 +44,15 @@ export default defineConfig({
 			registerType: 'prompt',
 			includeAssets: ['icon.svg', 'apple-touch-icon.png'],
 			workbox: {
-				globPatterns: ['**/*.{js,css,html,svg,png}'],
-				// 画像処理の Worker（約 13MB）も、オフラインで使えるように最初に保存する
+				globPatterns: ['**/*.{js,css,html,svg,png}', 'assets/finger*.onnx'],
+				// 画像処理の Worker（約 13MB）と指を探すモデルも、オフラインで使えるように最初に保存する
 				maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
 				globIgnores: ['**/tesseract*'],
 				runtimeCaching: [
 					{
-						// 文字の読み取りに使うファイルは大きいため、初めて使うときに保存する
+						// 文字の読み取りと AI に使うファイルは大きいため、初めて使うときに保存する
 						urlPattern: ({ sameOrigin, url }) =>
-							sameOrigin && /tesseract|\.traineddata/.test(url.pathname),
+							sameOrigin && /tesseract|\.traineddata|ort-wasm|^\/models\//.test(url.pathname),
 						handler: 'CacheFirst',
 						options: { cacheName: 'ocr-assets' },
 					},

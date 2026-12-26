@@ -1,9 +1,10 @@
 import cvPromise from '@techstark/opencv-js';
 import type { Mat } from '@techstark/opencv-js';
+import { prepareModels } from '@/ai/page-models';
 import { ImagingError, type ImagingFailure } from './errors';
 import { analyzeImage, type CV, detectPageQuad, findTables, renderPage } from './pipeline';
 import type { WorkerRequest, WorkerResponse } from './protocol';
-import type { RenderResult } from './types';
+import type { PageModels, RenderResult } from './types';
 
 const ready = Promise.resolve(cvPromise) as Promise<CV>;
 
@@ -41,7 +42,7 @@ async function encode(image: Mat, quality: number, maxSide?: number): Promise<Bl
 	return small.convertToBlob({ type: 'image/jpeg', quality });
 }
 
-async function handle(request: WorkerRequest) {
+async function handle(request: WorkerRequest, models: PageModels) {
 	const cv = await ready;
 	if (request.method === 'detectFrame') {
 		const frame = cv.matFromImageData(request.frame);
@@ -60,16 +61,18 @@ async function handle(request: WorkerRequest) {
 		}
 	}
 	const original = await decode(cv, request.original);
+	let repaired: Mat | null = null;
 	try {
 		if (request.method === 'analyze') return analyzeImage(cv, original, request.spread);
-		const { page, finger } = renderPage(cv, original, request.request);
+		if (request.request.repaired) repaired = await decode(cv, request.request.repaired);
+		const { page, ...found } = await renderPage(cv, original, request.request, models, repaired);
 		try {
 			const result: RenderResult = {
 				image: await encode(page, request.request.quality),
 				thumbnail: await encode(page, 0.8, 460),
 				width: page.cols,
 				height: page.rows,
-				finger,
+				...found,
 			};
 			return result;
 		} finally {
@@ -77,6 +80,7 @@ async function handle(request: WorkerRequest) {
 		}
 	} finally {
 		original.delete();
+		repaired?.delete();
 	}
 }
 
@@ -87,15 +91,23 @@ function classify(error: unknown): ImagingFailure {
 	return /memory|allocat|out of bounds/i.test(message) ? 'memory' : 'unknown';
 }
 
+function neededModels(request: WorkerRequest) {
+	if (request.method !== 'render') return { curve: false, finger: false };
+	const { correction, grid, detectFingers } = request.request;
+	return { curve: correction.autoCurve > 0 && !grid, finger: detectFingers };
+}
+
 // 1 枚ずつ処理してメモリの使いすぎを防ぐ
 let queue: Promise<unknown> = Promise.resolve();
 
-self.onmessage = (event: MessageEvent<WorkerRequest>) => {
+self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 	const request = event.data;
+	// モデルの取得は列の外で待ち、その間も枠の検出などを止めない
+	const models = await prepareModels(neededModels(request));
 	queue = queue.then(async () => {
 		let response: WorkerResponse;
 		try {
-			response = { id: request.id, ok: true, result: await handle(request) };
+			response = { id: request.id, ok: true, result: await handle(request, models) };
 		} catch (error) {
 			response = { id: request.id, ok: false, reason: classify(error) };
 		}
