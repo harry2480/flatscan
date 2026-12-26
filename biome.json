@@ -1,6 +1,6 @@
 {
-	"$schema": "https://biomejs.dev/schemas/1.9.0/schema.json",
-	"organizeImports": { "enabled": true },
+	"$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+	"assist": { "actions": { "source": { "organizeImports": "on" } } },
 	"formatter": {
 		"indentStyle": "tab",
 		"lineWidth": 100
@@ -8,16 +8,26 @@
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true
+			"preset": "recommended"
 		}
 	},
 	"overrides": [
 		{
-			"include": ["**/test/**"],
+			"includes": ["**/test/**"],
 			"linter": {
 				"rules": {
 					"suspicious": {
 						"noExplicitAny": "off"
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/frontend/components/ui/**"],
+			"linter": {
+				"rules": {
+					"a11y": {
+						"useSemanticElements": "off"
 					}
 				}
 			}
@@ -29,7 +39,23 @@
 			"semicolons": "always"
 		}
 	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
 	"files": {
-		"ignore": ["node_modules", ".next", "dist", "coverage", "prisma/generated", ".claude"]
+		"includes": [
+			"**",
+			"!**/node_modules",
+			"!**/.next",
+			"!**/dist",
+			"!**/coverage",
+			"!**/prisma/generated",
+			"!**/.claude",
+			"!**/*.md",
+			"!**/*.yml",
+			"!**/*.yaml"
+		]
 	}
 }
