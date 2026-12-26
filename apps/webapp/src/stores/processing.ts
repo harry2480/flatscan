@@ -1,8 +1,9 @@
+import { arrange } from '@/ai/layout';
 import { getOcrEngine } from '@/ai/local-ocr';
 import { OcrError } from '@/ai/types';
 import { getImagingEngine } from '@/imaging/engine';
 import { ImagingError } from '@/imaging/errors';
-import type { RenderRequest } from '@/imaging/types';
+import type { RenderRequest, Table } from '@/imaging/types';
 import { db } from '@/storage/db';
 import { listProjects } from '@/storage/library';
 import {
@@ -95,8 +96,23 @@ async function recognizePage(pageId: string, signal: AbortSignal): Promise<void>
 	const language = ocrLanguage;
 	const output = await getOcrEngine().recognize(image, language, signal);
 	signal.throwIfAborted();
+	// 表を探せなくても、読み取った文字は残す
+	const tables = await getImagingEngine()
+		.findTables(image)
+		.catch((): Table[] => []);
+	signal.throwIfAborted();
+	const { width, height } = page;
+	const arranged = arrange(output.lines, tables, {
+		vertical: language === 'vertical',
+		aspect: width / height,
+	});
 	try {
-		await saveOcr(pageId, { ...output, language });
+		await saveOcr(pageId, {
+			...arranged,
+			language,
+			confidence: output.confidence,
+			modelVersion: output.modelVersion,
+		});
 	} catch (error) {
 		reportSaveFailure(error, () => useOcrQueue.getState().add([pageId]));
 		throw error;

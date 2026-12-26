@@ -10,6 +10,7 @@ import {
 	detectFingers,
 	detectPageQuad,
 	fillMask,
+	findTables,
 	renderPage,
 	warpQuad,
 } from './pipeline';
@@ -111,6 +112,25 @@ describe('analyzeImage', () => {
 		expect(result.issues).toEqual([]);
 		expect(result.splitRatio).toBeGreaterThan(0.46);
 		expect(result.splitRatio).toBeLessThan(0.6);
+	});
+});
+
+describe('findTables', () => {
+	it('罫線の位置を返し、文字だけのページと枠だけの囲みは表とみなさない', () => {
+		const table = canvas(800, 1000, 245);
+		textLines(table, 80, 80, 600, 200);
+		for (const y of [400, 480, 560, 640]) rect(table, 100, y, 600, 2);
+		for (const x of [100, 300, 700]) rect(table, x, 400, 2, 240);
+		const plain = canvas(800, 1000, 245);
+		textLines(plain, 80, 80, 600, 700);
+		cv.rectangle(plain, new cv.Point(50, 50), new cv.Point(750, 900), rgba(30), 2);
+
+		const [found, ...rest] = findTables(cv, table);
+
+		expect(rest).toEqual([]);
+		expect(found.xs.map((x) => Math.round(x * 80))).toEqual([10, 30, 70]);
+		expect(found.ys.map((y) => Math.round(y * 100))).toEqual([40, 48, 56, 64]);
+		expect(findTables(cv, plain)).toEqual([]);
 	});
 });
 

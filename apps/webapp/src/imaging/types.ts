@@ -73,6 +73,12 @@ export interface RenderResult {
 	finger: { dots: MaskDot[]; overText: boolean } | null;
 }
 
+/** 罫線で囲まれた表。xs と ys は罫線の位置で、画像に対する割合 */
+export interface Table {
+	xs: number[];
+	ys: number[];
+}
+
 /**
  * 画像処理の共通インターフェース。
  * 実装を差し替えても、保存や画面には影響しない。
@@ -82,6 +88,8 @@ export interface ImagingEngine {
 	render(original: Blob, request: RenderRequest): Promise<RenderResult>;
 	/** 撮影中の映像からページの枠を探す */
 	detectFrame(frame: ImageData): Promise<Quad | null>;
+	/** 補正後の画像から、罫線で囲まれた表を探す */
+	findTables(image: Blob): Promise<Table[]>;
 }
 
 export const DEFAULT_CORRECTION: CorrectionParameters = {

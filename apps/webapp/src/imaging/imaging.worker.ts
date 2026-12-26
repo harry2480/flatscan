@@ -1,7 +1,7 @@
 import cvPromise from '@techstark/opencv-js';
 import type { Mat } from '@techstark/opencv-js';
 import { ImagingError, type ImagingFailure } from './errors';
-import { analyzeImage, type CV, detectPageQuad, renderPage } from './pipeline';
+import { analyzeImage, type CV, detectPageQuad, findTables, renderPage } from './pipeline';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 import type { RenderResult } from './types';
 
@@ -49,6 +49,14 @@ async function handle(request: WorkerRequest) {
 			return detectPageQuad(cv, frame);
 		} finally {
 			frame.delete();
+		}
+	}
+	if (request.method === 'findTables') {
+		const image = await decode(cv, request.image);
+		try {
+			return findTables(cv, image);
+		} finally {
+			image.delete();
 		}
 	}
 	const original = await decode(cv, request.original);

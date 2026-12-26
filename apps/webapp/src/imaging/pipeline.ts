@@ -9,6 +9,7 @@ import {
 	type PageIssue,
 	type Quad,
 	type RenderRequest,
+	type Table,
 } from './types';
 
 export type CV = typeof cvModule;
@@ -428,6 +429,73 @@ export function applyTone(cv: CV, page: Mat, c: CorrectionParameters): void {
 			);
 		}
 		cv.cvtColor(gray, page, cv.COLOR_GRAY2RGBA);
+	});
+}
+
+/** 罫線の位置をまとめる。close より近いものは同じ線とみなす */
+function mergePositions(hits: number[], close: number): number[] {
+	const groups: number[][] = [];
+	for (const at of hits) {
+		const last = groups.at(-1);
+		if (last && at - last[last.length - 1] <= close) last.push(at);
+		else groups.push([at]);
+	}
+	return groups.map((group) => (group[0] + group[group.length - 1]) / 2);
+}
+
+/** 縦横の罫線で 2 行 2 列以上に区切られた範囲を、表とみなす。左右の端の線はなくてもよい */
+export function findTables(cv: CV, rgba: Mat): Table[] {
+	return scoped((keep) => {
+		const small = keep(resizeToMax(cv, rgba, 1200));
+		const { cols, rows } = small;
+		const ink = keep(inkMask(cv, keep(toGray(cv, small))));
+		const lines = (width: number, height: number) => {
+			const found = keep(new cv.Mat());
+			const kernel = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(width, height)));
+			cv.morphologyEx(ink, found, cv.MORPH_OPEN, kernel);
+			return found;
+		};
+		const across = lines(Math.max(30, Math.round(cols / 16)), 1);
+		const down = lines(1, Math.max(24, Math.round(rows / 45)));
+		const both = keep(new cv.Mat());
+		cv.bitwise_or(across, down, both);
+		cv.dilate(both, both, keep(cv.Mat.ones(5, 5, cv.CV_8U)));
+		// 線のわずかな傾きを許すため、太らせてから数える
+		cv.dilate(across, across, keep(cv.Mat.ones(5, 1, cv.CV_8U)));
+		cv.dilate(down, down, keep(cv.Mat.ones(1, 5, cv.CV_8U)));
+
+		const labels = keep(new cv.Mat());
+		const stats = keep(new cv.Mat());
+		const centroids = keep(new cv.Mat());
+		const count = cv.connectedComponentsWithStats(both, labels, stats, centroids);
+		const tables: Table[] = [];
+		for (let i = 1; i < count; i++) {
+			const [x, y, w, h] = stats.data32S.subarray(i * 5, i * 5 + 5);
+			if (w < cols * 0.15 || h < rows * 0.03) continue;
+			/** 範囲の長さの半分以上に引かれた線だけを、区切りとして数える */
+			const positions = (
+				mask: Mat,
+				along: number,
+				length: number,
+				at: (p: number, q: number) => number,
+			) => {
+				const hits: number[] = [];
+				for (let p = 0; p < along; p++) {
+					let filled = 0;
+					for (let q = 0; q < length; q++) if (mask.data[at(p, q)]) filled++;
+					if (filled > length * 0.5) hits.push(p);
+				}
+				return mergePositions(hits, 6);
+			};
+			const ys = positions(across, h, w, (p, q) => (y + p) * cols + x + q);
+			const xs = positions(down, w, h, (p, q) => (y + q) * cols + x + p);
+			if (xs.length === 0 || ys.length < 3) continue;
+			if (xs[0] > w * 0.05) xs.unshift(0);
+			if (xs[xs.length - 1] < w * 0.95) xs.push(w);
+			if (xs.length < 3) continue;
+			tables.push({ xs: xs.map((p) => (x + p) / cols), ys: ys.map((p) => (y + p) / rows) });
+		}
+		return tables;
 	});
 }
 
