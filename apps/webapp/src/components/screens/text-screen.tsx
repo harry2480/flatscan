@@ -16,7 +16,8 @@ import { Button } from '@/components/ui/button';
 import { hrefTo } from '@/lib/router';
 import { editOcrText, getOcr, saveOcr } from '@/storage/pages';
 import type { AppSettings, OcrLanguage, OcrResult, PageRecord } from '@/storage/types';
-import { startOcr, useOcrQueue } from '@/stores/processing';
+import { type OcrPlace, startOcr, useOcrQueue } from '@/stores/processing';
+import { usesServer } from '@/stores/server-access';
 import { queueProgress } from '@/stores/queue';
 import { saving } from '@/stores/save-failure';
 
@@ -143,6 +144,7 @@ export function TextScreen({ book, page }: { book: Book; page: PageRecord }) {
 	);
 	const [chosen, setChosen] = useState<OcrLanguage | null>(null);
 	const [manual, setManual] = useState(false);
+	const [place, setPlace] = useState<OcrPlace>('local');
 	const { items, stopped, stop, resume } = useOcrQueue();
 
 	if (!loaded || loaded.pageId !== page.id) return null;
@@ -151,9 +153,10 @@ export function TextScreen({ book, page }: { book: Book; page: PageRecord }) {
 	const progress = queueProgress(items);
 	const own = items.find((item) => item.pageId === page.id);
 	const failed = own?.status === 'failed' && !manual;
-	const read = (pageIds: string[]) => {
+	const server = usesServer(settings, 'ocr');
+	const read = (pageIds: string[], where = server ? place : 'local') => {
 		setManual(false);
-		startOcr(pageIds, language);
+		startOcr(pageIds, language, where);
 	};
 	const ready = book.pages.filter((p) => p.processedImageId).map((p) => p.id);
 
@@ -177,6 +180,18 @@ export function TextScreen({ book, page }: { book: Book; page: PageRecord }) {
 					<Button className="flex-none" onClick={() => read([page.id])}>
 						もう一度読み取る
 					</Button>
+					{server && place === 'server' && (
+						<Button
+							variant="outline"
+							className="flex-none"
+							onClick={() => {
+								setPlace('local');
+								read([page.id], 'local');
+							}}
+						>
+							端末の中で読み取る
+						</Button>
+					)}
 					<Button variant="outline" className="flex-none" onClick={() => setManual(true)}>
 						自分で入力する
 					</Button>
@@ -194,6 +209,22 @@ export function TextScreen({ book, page }: { book: Book; page: PageRecord }) {
 						]}
 						onChange={setChosen}
 					/>
+					{server && (
+						<>
+							<Segmented
+								label="読み取る場所"
+								value={place}
+								options={[
+									{ value: 'local', label: '端末の中' },
+									{ value: 'server', label: 'サーバー' },
+								]}
+								onChange={setPlace}
+							/>
+							{place === 'server' && (
+								<Note className="text-xs">「読み取る」を押すと、ページの画像を送ります。</Note>
+							)}
+						</>
+					)}
 					<TextEditor
 						// 読み直したときだけ入力欄を作り直し、編集中の履歴は残す
 						key={`${page.id}:${result?.id}:${own?.status === 'done'}`}

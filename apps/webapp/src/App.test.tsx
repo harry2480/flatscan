@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { hrefTo } from '@/lib/router';
 import { DEFAULT_CORRECTION, type PageIssue } from '@/imaging/types';
 import { db } from '@/storage/db';
 import { createProject, updateProject } from '@/storage/library';
+import { getSettings } from '@/storage/settings';
 import type { PageRecord } from '@/storage/types';
 import { reportSaveFailure, useSaveFailure } from '@/stores/save-failure';
 import { useSelection } from '@/stores/selection';
@@ -124,21 +125,75 @@ describe('並べ替え', () => {
 });
 
 describe('設定', () => {
-	it('サーバーに同意しても、端末の中の処理のままで画像を送らない', async () => {
-		const fetch = vi.fn();
+	const openServerForm = async (response: Response | Error) => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+			if (response instanceof Error) throw response;
+			return response;
+		});
 		vi.stubGlobal('fetch', fetch);
 		location.hash = hrefTo.plain('settings');
 		render(<App />);
-
 		await click('サーバー');
+		fireEvent.change(screen.getByLabelText('サーバーのアドレス'), {
+			target: { value: 'https://ai.example' },
+		});
+		fireEvent.change(screen.getByLabelText('アクセスキー'), { target: { value: 'secret' } });
+		expect(fetch).not.toHaveBeenCalled();
+		return fetch;
+	};
+
+	it('同意してつながることを確かめるまで、端末の中の処理のままにする', async () => {
+		await openServerForm(new Response('', { status: 401 }));
+
 		await click('送ることに同意');
 
-		expect(screen.getByText(/画像は送っていません/)).toBeInTheDocument();
-		expect(screen.getByRole('button', { name: '端末の中' })).toHaveAttribute(
-			'aria-pressed',
-			'true',
+		expect(await screen.findByRole('alert')).toHaveTextContent('アクセスキーが違います');
+		expect((await getSettings()).processingMode).toBe('local');
+	});
+
+	it('つながったら設定を保存し、「端末の中」で元に戻せる', async () => {
+		const fetch = await openServerForm(new Response('{}'));
+
+		await click('送ることに同意');
+
+		expect(await screen.findByText(/ai\.example/)).toBeInTheDocument();
+		expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://ai.example/v1/status']);
+		expect(await getSettings()).toMatchObject({
+			processingMode: 'server',
+			server: { url: 'https://ai.example', token: 'secret' },
+		});
+
+		await click('端末の中');
+		await waitFor(async () => expect((await getSettings()).processingMode).toBe('local'));
+	});
+});
+
+describe('サーバーでの処理', () => {
+	it('端末の中の設定では、サーバーへ送るボタンを出さない', async () => {
+		const { id, pageIds } = await book('本');
+		location.hash = hrefTo.page(id, pageIds[0]);
+		render(<App />);
+
+		await click('ゆがみ');
+
+		expect(screen.getByLabelText('自動の強さ')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /サーバー/ })).not.toBeInTheDocument();
+	});
+
+	it('失敗しても自動で切り替えず、端末の中での処理を利用者が選ぶ', async () => {
+		const { id, pageIds } = await book('本', [{ curveGrid: [1] }]);
+		location.hash = hrefTo.failure('offline', { bookId: id, pageId: pageIds[0] });
+		render(<App />);
+		expect(await db.pages.get(pageIds[0])).toMatchObject({ curveGrid: [1] });
+
+		await click('端末の中で処理する');
+
+		await waitFor(async () =>
+			expect(await db.pages.get(pageIds[0])).toMatchObject({
+				curveGrid: null,
+				correctionParameters: { autoCurve: 100 },
+			}),
 		);
-		expect(fetch).not.toHaveBeenCalled();
 	});
 });
 

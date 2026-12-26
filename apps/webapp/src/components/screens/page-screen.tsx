@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookTitle } from '@/components/parts/book-title';
 import { Note, RangeRow } from '@/components/parts/controls';
-import { type Book, useIsDesktop } from '@/components/parts/hooks';
+import { type Book, useIsDesktop, useSettings } from '@/components/parts/hooks';
 import { Icon, type IconName } from '@/components/parts/icon';
 import { IssuePanel } from '@/components/parts/issue-panel';
 import { Thumbnail } from '@/components/parts/page-image';
 import { PageView } from '@/components/parts/page-view';
+import { ServerCurveButton } from '@/components/parts/server-curve-button';
 import { Toast } from '@/components/parts/toast';
 import { Button } from '@/components/ui/button';
 import { hrefTo, navigate, type PageView as Tool } from '@/lib/router';
@@ -15,6 +16,7 @@ import type { PageRecord } from '@/storage/types';
 import { applyEdit } from '@/stores/processing';
 import { useSelectedPages, useSelection } from '@/stores/selection';
 import { curveEdit } from '@/stores/curve';
+import { usesServer } from '@/stores/server-access';
 import { useToast } from '@/stores/toast';
 
 const TOOLS: { view: Tool | 'curve'; label: string; icon: IconName }[] = [
@@ -30,6 +32,7 @@ function CurvePanel({ page }: { page: PageRecord }) {
 	/** 動かしている間の値。保存し終えたら空に戻す */
 	const [draft, setDraft] = useState<{ curve?: number; autoCurve?: number }>({});
 	const showToast = useToast((state) => state.show);
+	const server = usesServer(useSettings(), 'curve');
 	const commit = () => {
 		const { curve: manual = curve, autoCurve: auto = autoCurve } = draft;
 		if (manual === curve && auto === autoCurve) return;
@@ -55,6 +58,7 @@ function CurvePanel({ page }: { page: PageRecord }) {
 			<Note className="text-xs">
 				自動は左端が補正なしです。微調整は行の上下の反りを直し、中央が補正なしです。
 			</Note>
+			{server && <ServerCurveButton page={page} />}
 		</div>
 	);
 }

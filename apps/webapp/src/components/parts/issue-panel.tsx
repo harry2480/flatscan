@@ -4,13 +4,15 @@ import type { PageIssue } from '@/imaging/types';
 import { hrefTo } from '@/lib/router';
 import { cn } from '@/lib/utils';
 import { curveEdit } from '@/stores/curve';
+import { usesServer } from '@/stores/server-access';
 import { editPages } from '@/storage/pages';
 import { cutMessage, needsCheck, openIssues } from '@/storage/review';
 import type { IssueKind, PageRecord } from '@/storage/types';
 import { applyEdit, retryWithLowerQuality } from '@/stores/processing';
 import { saving } from '@/stores/save-failure';
 import { Note, TwoColumns, WarningText } from './controls';
-import type { Book } from './hooks';
+import { type Book, useSettings } from './hooks';
+import { ServerCurveButton } from './server-curve-button';
 import { Icon } from './icon';
 import { openPageHref } from './page-links';
 
@@ -120,6 +122,7 @@ function CurveIssuePanel({
 	page: PageRecord;
 	issue: Extract<PageIssue, { kind: 'curve' }>;
 }) {
+	const server = usesServer(useSettings(), 'curve');
 	return (
 		<Panel>
 			<WarningText>
@@ -127,7 +130,10 @@ function CurveIssuePanel({
 					? '画像を直すAIを読み込めず、ゆがみを直せませんでした'
 					: 'ゆがみを自動で直せませんでした'}
 			</WarningText>
-			<Note>ほかの補正は終わっています。「ゆがみ」で手でも直せます。</Note>
+			<Note>
+				ほかの補正は終わっています。「ゆがみ」で手でも直せます。
+				{!server && '設定でサーバーを選ぶと、サーバーのAIでも直せます。'}
+			</Note>
 			<TwoColumns>
 				<Button
 					variant="outline"
@@ -151,6 +157,7 @@ function CurveIssuePanel({
 					もう一度試す
 				</Button>
 			</TwoColumns>
+			{server && <ServerCurveButton page={page} />}
 		</Panel>
 	);
 }

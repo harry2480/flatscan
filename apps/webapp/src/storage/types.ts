@@ -111,9 +111,14 @@ export interface OcrResult {
 
 export type OutputQuality = 'light' | 'standard' | 'high';
 
+/** 端末の中とサーバーのどちらで動かすかを選べる処理 */
+export type ServerTask = 'curve' | 'repair' | 'ocr';
+
 export interface AppSettings {
 	id: 'app';
-	processingMode: 'local';
+	/** server でも、利用者がボタンを押した処理だけを送る */
+	processingMode: 'local' | 'server';
+	server: { url: string; token: string; tasks: ServerTask[] };
 	preferredLanguage: 'mixed' | 'japanese' | 'english';
 	outputQuality: OutputQuality;
 	defaultColorMode: ColorMode;
@@ -123,6 +128,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
 	id: 'app',
 	processingMode: 'local',
+	server: { url: '', token: '', tasks: ['curve', 'repair', 'ocr'] },
 	preferredLanguage: 'mixed',
 	outputQuality: 'standard',
 	defaultColorMode: 'color',

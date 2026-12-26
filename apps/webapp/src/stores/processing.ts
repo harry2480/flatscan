@@ -1,5 +1,6 @@
 import { arrange } from '@/ai/layout';
 import { getOcrEngine } from '@/ai/local-ocr';
+import { createServerOcr, ServerError, type ServerFailure } from '@/ai/server';
 import { OcrError } from '@/ai/types';
 import { getImagingEngine } from '@/imaging/engine';
 import { ImagingError } from '@/imaging/errors';
@@ -16,9 +17,10 @@ import {
 	saveRender,
 } from '@/storage/pages';
 import { getSettings } from '@/storage/settings';
-import type { OcrLanguage, OutputQuality, PageRecord } from '@/storage/types';
+import type { ImageRecord, OcrLanguage, OutputQuality, PageRecord } from '@/storage/types';
 import { createQueue } from './queue';
 import { reportSaveFailure, saving } from './save-failure';
+import { getServerFor } from './server-access';
 
 const QUALITY: Record<OutputQuality, { maxSide: number; quality: number }> = {
 	light: { maxSide: 1600, quality: 0.75 },
@@ -106,15 +108,29 @@ export const useRenderQueue = createQueue(renderPage, (error) =>
 	error instanceof ImagingError ? IMAGING_REASONS[error.reason] : '保存できませんでした',
 );
 
-let ocrLanguage: OcrLanguage = 'mixed';
+export const SERVER_REASONS: Record<ServerFailure, string> = {
+	offline: 'サーバーにつながりません',
+	timeout: 'サーバーから時間内に返事がありません',
+	server: 'サーバーで処理できませんでした',
+	denied: 'サーバーのアクセスキーが違います',
+	disabled: 'サーバーを使わない設定になっています',
+};
+
+export type OcrPlace = 'local' | 'server';
+
+/** 読み取り方と場所。頼まれたときの指定を、待つ間もやり直すときも変えない */
+const ocrOptions = new Map<string, { language: OcrLanguage; place: OcrPlace }>();
+
+export const ocrPlaceOf = (pageId: string): OcrPlace => ocrOptions.get(pageId)?.place ?? 'local';
 
 async function recognizePage(pageId: string, signal: AbortSignal): Promise<void> {
+	const { language, place } = ocrOptions.get(pageId) ?? { language: 'mixed', place: 'local' };
 	const page = await db.pages.get(pageId);
 	if (!page) return;
 	const image = page.processedImageId ? await getImage(page.processedImageId) : undefined;
 	if (!image) throw new OcrError('failed');
-	const language = ocrLanguage;
-	const output = await getOcrEngine().recognize(image, language, signal);
+	const engine = place === 'server' ? createServerOcr(await getServerFor('ocr')) : getOcrEngine();
+	const output = await engine.recognize(image, language, signal);
 	signal.throwIfAborted();
 	// 表を探せなくても、読み取った文字は残す
 	const tables = await getImagingEngine()
@@ -144,24 +160,32 @@ async function recognizePage(pageId: string, signal: AbortSignal): Promise<void>
 }
 
 export const useOcrQueue = createQueue(recognizePage, (error) => {
+	if (error instanceof ServerError) return SERVER_REASONS[error.reason];
 	if (!(error instanceof OcrError)) return '保存できませんでした';
 	return error.reason === 'assets'
 		? '読み取りに必要なファイルを読み込めません'
 		: '読み取れませんでした';
 });
 
-export function startOcr(pageIds: string[], language: OcrLanguage): void {
-	ocrLanguage = language;
+export function startOcr(pageIds: string[], language: OcrLanguage, place: OcrPlace): void {
+	for (const id of pageIds) ocrOptions.set(id, { language, place });
 	useOcrQueue.getState().add(pageIds);
+}
+
+/** 設定でサーバーを使わないことにしたとき、送っている途中の読み取りを止める */
+export function stopServerOcr(): void {
+	const { items, stop } = useOcrQueue.getState();
+	if (items.some((i) => i.status === 'running' && ocrPlaceOf(i.pageId) === 'server')) stop();
 }
 
 /** 編集を保存し、画像を作り直す */
 export async function applyEdit(
 	pageIds: string[],
 	edit: (page: PageRecord) => PageEdit,
+	image?: ImageRecord,
 ): Promise<void> {
 	await saving(async () => {
-		await editPages(pageIds, edit, { rerender: true });
+		await editPages(pageIds, edit, { rerender: true, image });
 		useRenderQueue.getState().add(pageIds, { urgent: true });
 	});
 }

@@ -161,3 +161,47 @@ test('使うカメラを選べる', async ({ page, context }) => {
 	await camera.selectOption(id);
 	await expect(page.getByRole('button', { name: '撮影する' })).toBeEnabled();
 });
+
+test('同意して読み取るボタンを押したときだけ、画像をサーバーへ送る', async ({ page }) => {
+	const sent: string[] = [];
+	const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
+	let healthy = false;
+	await page.route('https://ai.example/**', async (route) => {
+		const request = route.request();
+		if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+		const path = new URL(request.url()).pathname;
+		sent.push(path);
+		if (path === '/v1/status') return route.fulfill({ headers, json: { status: 'ok' } });
+		if (!healthy) return route.fulfill({ status: 500, headers });
+		const line = { text: 'サーバーの結果', x: 0.1, y: 0.1, width: 0.5, height: 0.05 };
+		await route.fulfill({
+			headers,
+			json: { lines: [{ ...line, words: [line] }], confidence: 97, modelVersion: 'test' },
+		});
+	});
+	await page.goto('/#/settings');
+	await page.getByRole('button', { name: 'サーバー', exact: true }).click();
+	await page.getByLabel('サーバーのアドレス').fill('https://ai.example');
+	await page.getByLabel('アクセスキー').fill('secret');
+	await page.getByRole('button', { name: '送ることに同意' }).click();
+	await expect(page.getByText(/ai\.example/)).toBeVisible();
+
+	const photo = await createPhoto(page, { lines: TEXT });
+	await importPhotos(page, [{ name: 'a.jpg', mimeType: 'image/jpeg', buffer: photo }], '書類');
+	const book = bookHash(page);
+	await waitForProcessing(page);
+	expect(sent).toEqual(['/v1/status']);
+
+	await page.goto(`/${book}`);
+	await page.getByRole('link', { name: '1ページ', exact: true }).click();
+	await page.getByRole('link', { name: '文字', exact: true }).last().click();
+	await page.getByRole('button', { name: 'サーバー', exact: true }).click();
+	await page.getByRole('button', { name: '読み取る', exact: true }).click();
+	await expect(page.getByText(/サーバーで処理できませんでした/)).toBeVisible();
+	await expect(page.getByRole('button', { name: '端末の中で読み取る' })).toBeVisible();
+
+	healthy = true;
+	await page.getByRole('button', { name: 'もう一度読み取る' }).click();
+	await expect(page.getByLabel('読み取った文字')).toHaveValue('サーバーの結果');
+	expect(sent).toEqual(['/v1/status', '/v1/ocr', '/v1/ocr']);
+});
