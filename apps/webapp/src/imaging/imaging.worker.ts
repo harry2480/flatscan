@@ -1,0 +1,96 @@
+import cvPromise from '@techstark/opencv-js';
+import type { Mat } from '@techstark/opencv-js';
+import { ImagingError, type ImagingFailure } from './errors';
+import { analyzeImage, type CV, detectPageQuad, renderPage } from './pipeline';
+import type { WorkerRequest, WorkerResponse } from './protocol';
+import type { RenderResult } from './types';
+
+const ready = Promise.resolve(cvPromise) as Promise<CV>;
+
+async function decode(cv: CV, blob: Blob): Promise<Mat> {
+	const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' }).catch(() => {
+		throw new ImagingError('broken');
+	});
+	const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+	const context = canvas.getContext('2d', { willReadFrequently: true });
+	if (!context) throw new ImagingError('memory');
+	context.drawImage(bitmap, 0, 0);
+	bitmap.close();
+	return cv.matFromImageData(context.getImageData(0, 0, canvas.width, canvas.height));
+}
+
+async function encode(image: Mat, quality: number, maxSide?: number): Promise<Blob> {
+	const canvas = new OffscreenCanvas(image.cols, image.rows);
+	const context = canvas.getContext('2d');
+	if (!context) throw new ImagingError('memory');
+	context.putImageData(
+		new ImageData(new Uint8ClampedArray(image.data), image.cols, image.rows),
+		0,
+		0,
+	);
+	const scale = maxSide ? Math.min(1, maxSide / Math.max(image.cols, image.rows)) : 1;
+	if (scale === 1) return canvas.convertToBlob({ type: 'image/jpeg', quality });
+	const small = new OffscreenCanvas(
+		Math.max(1, Math.round(image.cols * scale)),
+		Math.max(1, Math.round(image.rows * scale)),
+	);
+	const smallContext = small.getContext('2d');
+	if (!smallContext) throw new ImagingError('memory');
+	smallContext.imageSmoothingQuality = 'high';
+	smallContext.drawImage(canvas, 0, 0, small.width, small.height);
+	return small.convertToBlob({ type: 'image/jpeg', quality });
+}
+
+async function handle(request: WorkerRequest) {
+	const cv = await ready;
+	if (request.method === 'detectFrame') {
+		const frame = cv.matFromImageData(request.frame);
+		try {
+			return detectPageQuad(cv, frame);
+		} finally {
+			frame.delete();
+		}
+	}
+	const original = await decode(cv, request.original);
+	try {
+		if (request.method === 'analyze') return analyzeImage(cv, original, request.spread);
+		const { page, finger } = renderPage(cv, original, request.request);
+		try {
+			const result: RenderResult = {
+				image: await encode(page, request.request.quality),
+				thumbnail: await encode(page, 0.8, 460),
+				width: page.cols,
+				height: page.rows,
+				finger,
+			};
+			return result;
+		} finally {
+			page.delete();
+		}
+	} finally {
+		original.delete();
+	}
+}
+
+function classify(error: unknown): ImagingFailure {
+	if (error instanceof ImagingError) return error.reason;
+	// OpenCV.js の例外は数値で届くことがある
+	const message = error instanceof Error ? error.message : String(error);
+	return /memory|allocat|out of bounds/i.test(message) ? 'memory' : 'unknown';
+}
+
+// 1 枚ずつ処理してメモリの使いすぎを防ぐ
+let queue: Promise<unknown> = Promise.resolve();
+
+self.onmessage = (event: MessageEvent<WorkerRequest>) => {
+	const request = event.data;
+	queue = queue.then(async () => {
+		let response: WorkerResponse;
+		try {
+			response = { id: request.id, ok: true, result: await handle(request) };
+		} catch (error) {
+			response = { id: request.id, ok: false, reason: classify(error) };
+		}
+		self.postMessage(response);
+	});
+};
