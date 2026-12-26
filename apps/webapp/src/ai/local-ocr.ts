@@ -1,4 +1,4 @@
-import type { Page as TesseractPage, PSM, Worker as TesseractWorker } from 'tesseract.js';
+import type { Bbox, Page as TesseractPage, PSM, Worker as TesseractWorker } from 'tesseract.js';
 import workerUrl from 'tesseract.js/dist/worker.min.js?url';
 import coreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
 import { tidyLine } from './ocr-text';
@@ -27,16 +27,24 @@ interface Reader {
 type Line = OcrOutput['lines'][number];
 type Size = { width: number; height: number };
 
+const toBox = (box: Bbox, { width, height }: Size) => ({
+	x: box.x0 / width,
+	y: box.y0 / height,
+	width: (box.x1 - box.x0) / width,
+	height: (box.y1 - box.y0) / height,
+});
+
 const toLines = (data: TesseractPage, { width, height }: Size): Line[] =>
 	(data.blocks ?? [])
 		.flatMap((block) => block.paragraphs)
 		.flatMap((paragraph) => paragraph.lines)
 		.map((line) => ({
 			text: tidyLine(line.text),
-			x: line.bbox.x0 / width,
-			y: line.bbox.y0 / height,
-			width: (line.bbox.x1 - line.bbox.x0) / width,
-			height: (line.bbox.y1 - line.bbox.y0) / height,
+			...toBox(line.bbox, { width, height }),
+			words: line.words.map((word) => ({
+				text: word.text,
+				...toBox(word.bbox, { width, height }),
+			})),
 		}))
 		.filter((line) => line.text);
 
@@ -128,12 +136,8 @@ function createLocalOcr(): OcrEngine {
 				});
 				const { data, folio } = await Promise.race([work, aborted]);
 				const lines = toLines(data, { width, height });
-				if (folio && !lines.some((line) => overlaps(line, folio))) {
-					if (folio.y < 0.5) lines.unshift(folio);
-					else lines.push(folio);
-				}
+				if (folio && !lines.some((line) => overlaps(line, folio))) lines.push(folio);
 				return {
-					text: lines.map((line) => line.text).join('\n'),
 					lines,
 					confidence: Math.round(data.confidence),
 					modelVersion: MODEL_VERSION,

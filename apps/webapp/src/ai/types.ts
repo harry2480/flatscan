@@ -1,15 +1,23 @@
 export type OcrMode = 'horizontal' | 'vertical' | 'english' | 'mixed';
 
-export interface OcrOutput {
+/** 位置は画像に対する割合 */
+export interface TextBox {
 	text: string;
-	/** 位置は画像に対する割合 */
-	lines: { text: string; x: number; y: number; width: number; height: number }[];
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+export interface OcrOutput {
+	/** words は、1 行を空白などで区切ったもの。段組みや表のマスに分けるために使う */
+	lines: (TextBox & { words: TextBox[] })[];
 	/** 0〜100 */
 	confidence: number;
 	modelVersion: string;
 }
 
-/** OCR の共通インターフェース。サーバー版を足すときも同じ形で実装する */
+/** OCR の共通インターフェース。端末内とサーバーのどちらも同じ形で実装する */
 export interface OcrEngine {
 	recognize(image: Blob, mode: OcrMode, signal: AbortSignal): Promise<OcrOutput>;
 }

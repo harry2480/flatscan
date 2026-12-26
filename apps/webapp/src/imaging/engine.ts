@@ -1,6 +1,6 @@
 import { ImagingError } from './errors';
 import type { WorkerRequest, WorkerResponse } from './protocol';
-import type { AnalyzeResult, ImagingEngine, Quad, RenderResult } from './types';
+import type { AnalyzeResult, ImagingEngine, Quad, RenderResult, Table } from './types';
 
 type RequestBody = WorkerRequest extends infer R
 	? R extends unknown
@@ -49,6 +49,7 @@ function createLocalEngine(): ImagingEngine {
 		analyze: (original, { spread }) => call<AnalyzeResult>({ method: 'analyze', original, spread }),
 		render: (original, request) => call<RenderResult>({ method: 'render', original, request }),
 		detectFrame: (frame) => call<Quad | null>({ method: 'detectFrame', frame }),
+		findTables: (image) => call<Table[]>({ method: 'findTables', image }),
 	};
 }
 
