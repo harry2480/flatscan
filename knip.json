@@ -3,7 +3,8 @@
 	"workspaces": {
 		"apps/webapp": {
 			"entry": ["src/components/ui/**"],
-			"ignoreDependencies": ["@tesseract.js-data/*"]
+			"ignoreDependencies": ["@tesseract.js-data/*"],
+			"ignoreBinaries": ["pdftotext"]
 		}
 	}
 }
