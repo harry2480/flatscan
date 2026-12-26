@@ -21,13 +21,7 @@ description: エラーを修正する。エラーメッセージから原因を�
 
 ### 依存方向違反（dependency-cruiser）
 - `pnpm depcruise` で確認
-- 依存方向: `presentation → application → domain ← infrastructure`
-- application から infrastructure を直接 import している場合 → Gateway interface 経由に修正
-- presentation/loaders,actions から domain,infrastructure を import している場合 → composition 経由に修正
-
-### Prisma エラー
-- スキーマ変更後に `pnpm --filter webapp prisma generate` を忘れている場合が多い
-- マイグレーションが必要な場合は `pnpm db:migrate`
+- ルールは `docs/アーキテクチャ.md` を参照。画像処理・保存側から画面や UI 状態を import している場合は、必要な値を引数で受け取る形に直す
 
 ### lint エラー
 - `pnpm lint:fix` で自動修正

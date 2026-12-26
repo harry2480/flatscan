@@ -8,10 +8,11 @@
 
 ```sh
 pnpm dev               # 開発サーバー起動
-pnpm verify            # lint → prisma generate → typecheck → unit test → depcruise
-pnpm test:unit         # Unit テスト
-pnpm test:integration  # Integration テスト（要 DATABASE_URL, INTEGRATION_TEST=true）
-pnpm lint:fix          # 自動フォーマット
+pnpm verify            # lint → typecheck → unit test → depcruise
+pnpm test:unit         # Unit / React テスト
+pnpm build             # 本番ビルド
+pnpm test:e2e          # E2E テスト（先に pnpm build が必要）
+pnpm lint:fix          # ESLint / Prettier の自動修正
 pnpm knip              # 未使用コード検出
 scripts/loop-once.sh   # Loopを1回だけ実行
 scripts/loop.sh        # 最大5回までLoopを反復（LOOP_MAX_ITERATIONSで調整）
@@ -29,22 +30,9 @@ Loopを使う場合は [docs/loop-engineering.md](docs/loop-engineering.md) の�
 - Conventional Commits のプレフィックス（`feat:` `fix:` など）は英語のまま、説明部分を日本語にする
 - アプリの UI とエラー表示も日本語にする
 
-## 現状と要件の差（着手前に必ず確認）
+## 現在の状態
 
-**`apps/webapp/` はスターターテンプレートのままで、FlatScan の機能はまだ実装されていない。** 要件で確定した構成とは次の点が異なる。
-
-| 領域 | 現在のコード | 要件 |
-|---|---|---|
-| アプリ基盤 | Next.js 15 App Router | React + Vite の PWA |
-| データ保存 | Prisma + PostgreSQL / Supabase | IndexedDB + Dexie.js（永続 DB は不採用） |
-| サーバー | Server Actions / loaders | Python + FastAPI（AI 処理のみ、任意利用） |
-| lint / format | Biome 2 | ESLint / Prettier |
-
-- FlatScan の機能を Next.js / Prisma / Supabase 前提で新規実装しない
-- 基盤の移行、テンプレートの削除、lint ツールの変更は、単独の作業としてユーザーに確認してから行う
-- jokes 機能はテンプレートのサンプル。参考にはしてよいが、拡張しない
-- `docs/` の要件定義以外の設計文書と `.claude/skills/`（`add-feature` `add-page` `db-table` など）もテンプレート前提。要件と矛盾する部分には従わない
-- 移行で構成やコマンドが変わったら、このファイルも同じ PR で更新する
+アプリの土台（Vite + React の PWA、lint、テスト、CI）だけがあり、**スキャン機能は未実装**。Zustand、OpenCV.js、Dexie.js などのライブラリは、使う機能を実装するときに追加する。サーバー AI（Python）は Phase 3 で追加する。
 
 ## 絶対に守ること
 
@@ -88,7 +76,7 @@ Loopを使う場合は [docs/loop-engineering.md](docs/loop-engineering.md) の�
 - **保存**: IndexedDB + Dexie.js
 - **出力**: pdf-lib / Canvas API / JSZip
 - **サーバー AI（任意利用）**: Python / FastAPI / PyTorch / Docker
-- **テスト**: Vitest / React Testing Library / Playwright / pytest
+- **テスト・品質**: Vitest / React Testing Library / Playwright / pytest / ESLint / Prettier
 
 次は**未確定**。検証（要件定義 11章の TV-001〜012）なしに決め打ちしない。
 
@@ -130,19 +118,10 @@ AI モデルを採用する前に、コード・重み・依存物のライセ�
 - 課金・広告
 - 自動翻訳・自動要約、電子署名
 
-## 既存コードを触るときのルール
+## コードの置き場所とテスト
 
-移行が済むまで、`apps/webapp/src/backend/` の変更は現在の DDD 4層構造に従う（`pnpm depcruise` が検証する）。
-
-```
-依存方向: presentation → application → domain ← infrastructure
-```
-
-- ファイル命名は kebab-case + レイヤーサフィックス（`.model.ts` `.usecase.ts` `.gateway.ts` など）
-- UseCase と Domain Service はクラスベース + コンストラクタ DI
-- Domain 層のエラーは `Result<T, E>` 型で返す。Application / Infrastructure は throw
-- 外部 API の Gateway には Stub 実装を用意する
-- `index.ts` バレルエクスポート禁止
-- テストは `test/unit/` と `test/integration/` に、ソース構造を mirror して置く
-
-詳細は [docs/アーキテクチャ.md](docs/アーキテクチャ.md) と [docs/品質チェック・テスト規約.md](docs/品質チェック・テスト規約.md)。
+- ディレクトリ構成と依存ルールは [docs/アーキテクチャ.md](docs/アーキテクチャ.md)、テスト方針は [docs/品質チェック・テスト規約.md](docs/品質チェック・テスト規約.md) に従う
+- 画像処理・AI・出力・保存のコードは、画面と UI 状態に依存しない（`pnpm depcruise` が検証する）
+- 単体テストは対象と同じディレクトリに `*.test.ts(x)`、E2E は `apps/webapp/e2e/` に置く
+- ファイル名は kebab-case（`App.tsx` を除く）。`index.ts` のバレルエクスポートは禁止
+- 構成やコマンドを変えたら、このファイルも同じ PR で更新する

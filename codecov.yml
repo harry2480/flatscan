@@ -19,15 +19,13 @@ coverage:
 # 計測対象から除外するパス
 ignore:
   - "**/*.test.ts"
+  - "**/*.test.tsx"
   - "**/*.d.ts"
   - "apps/webapp/test/**"
-  - "apps/webapp/prisma/**"
+  - "apps/webapp/e2e/**"
   - "apps/webapp/*.config.*"
-  - "apps/webapp/src/app/**/page.tsx"
-  - "apps/webapp/src/app/**/layout.tsx"
-  - "apps/webapp/src/app/**/loading.tsx"
-  - "apps/webapp/src/app/**/not-found.tsx"
-  - "apps/webapp/src/app/**/error.tsx"
+  - "apps/webapp/src/main.tsx"
+  - "apps/webapp/src/components/ui/**"
 
 # PR にカバレッジコメントを投稿
 comment:
