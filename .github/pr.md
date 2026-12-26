@@ -46,6 +46,6 @@ description: フィーチャーブランチを作成してPRを出す
 ## 注意事項
 
 - developやmainへの直接pushは禁止。
-- Prismaのマイグレーションを含む場合は、PRを出す前にユーザーに確認を取る。
+- 保存データの形式（`schemaVersion`）を変える場合は、PRを出す前にユーザーに確認を取る。
 
 - プルリクエストは [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) のテンプレート形式に従って作成してください。

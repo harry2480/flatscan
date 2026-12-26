@@ -1,74 +1,35 @@
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
 	forbidden: [
-		// domain → 外部層 禁止
 		{
-			name: 'domain-no-depend-on-outer-layers',
+			name: 'no-circular',
 			severity: 'error',
-			comment: 'domain 層は application, infrastructure, presentation に依存してはならない',
-			from: { path: 'src/backend/domain/' },
-			to: {
-				path: [
-					'src/backend/application/',
-					'src/backend/infrastructure/',
-					'src/backend/presentation/',
-				],
-			},
+			comment: '循環依存は禁止',
+			from: {},
+			to: { circular: true },
 		},
-		// application → infrastructure 禁止
 		{
-			name: 'application-no-depend-on-infrastructure',
+			name: 'processing-no-depend-on-ui',
 			severity: 'error',
-			comment:
-				'application 層は infrastructure に直接依存してはならない（Gateway interface 経由のみ）',
-			from: { path: 'src/backend/application/' },
-			to: { path: 'src/backend/infrastructure/' },
+			comment: '画像処理・AI・出力・保存は、画面と UI 状態に依存してはならない（NFR-040）',
+			from: { path: '^src/(imaging|ai|export|storage)/' },
+			to: { path: '^src/(components|stores|App)' },
 		},
-		// presentation/loaders, actions → domain 禁止
 		{
-			name: 'presentation-loaders-actions-no-depend-on-domain',
+			name: 'imaging-no-depend-on-storage',
 			severity: 'error',
-			comment: 'presentation/loaders, actions は domain に直接依存してはならない',
-			from: { path: 'src/backend/presentation/(loaders|actions)/' },
-			to: { path: 'src/backend/domain/' },
-		},
-		// presentation/loaders, actions → infrastructure 禁止
-		{
-			name: 'presentation-loaders-actions-no-depend-on-infrastructure',
-			severity: 'error',
-			comment:
-				'presentation/loaders, actions は infrastructure に直接依存してはならない（composition 経由で解決）',
-			from: { path: 'src/backend/presentation/(loaders|actions)/' },
-			to: { path: 'src/backend/infrastructure/' },
-		},
-		// frontend → backend/presentation 以外禁止
-		{
-			name: 'frontend-only-depend-on-presentation',
-			severity: 'error',
-			comment: 'frontend は backend/presentation のみ参照可',
-			from: { path: '(src/app/|src/frontend/)' },
-			to: {
-				path: 'src/backend/',
-				pathNot: 'src/backend/presentation/',
-			},
+			comment: '画像処理は保存方式に依存してはならない（NFR-041）',
+			from: { path: '^src/(imaging|ai)/' },
+			to: { path: '^src/(storage|export)/' },
 		},
 	],
 	options: {
-		doNotFollow: {
-			path: ['node_modules'],
-		},
+		doNotFollow: { path: ['node_modules'] },
 		tsPreCompilationDeps: true,
-		tsConfig: {
-			fileName: './tsconfig.json',
-		},
+		tsConfig: { fileName: './tsconfig.json' },
 		enhancedResolveOptions: {
 			exportsFields: ['exports'],
 			conditionNames: ['import', 'require', 'node', 'default'],
-		},
-		reporterOptions: {
-			text: {
-				highlightFocused: true,
-			},
 		},
 	},
 };

@@ -1,22 +1,21 @@
 {
-	"name": "product-starter",
+	"name": "flatscan",
 	"private": true,
+	"type": "module",
 	"packageManager": "pnpm@10.18.1",
 	"scripts": {
 		"dev": "pnpm --filter webapp dev",
 		"build": "pnpm --filter webapp build",
-		"lint": "biome check .",
-		"lint:fix": "biome check --write .",
+		"preview": "pnpm --filter webapp preview",
+		"lint": "eslint . && prettier --check .",
+		"lint:fix": "eslint --fix . && prettier --write .",
 		"typecheck": "pnpm --filter webapp typecheck",
-		"verify": "pnpm lint && pnpm --filter webapp prisma generate && pnpm typecheck && pnpm test:unit && pnpm depcruise",
+		"verify": "pnpm lint && pnpm typecheck && pnpm test:unit && pnpm depcruise",
 		"test:unit": "pnpm --filter webapp test:unit",
 		"test:coverage": "pnpm --filter webapp test:coverage",
-		"test:integration": "pnpm --filter webapp test:integration",
+		"test:e2e": "pnpm --filter webapp test:e2e",
 		"depcruise": "pnpm --filter webapp depcruise",
 		"knip": "knip",
-		"db:seed": "pnpm --filter webapp prisma db seed",
-		"db:reset": "pnpm --filter webapp prisma migrate reset",
-		"db:migrate": "pnpm --filter webapp prisma migrate dev",
 		"merge": "bash scripts/merge-pr.sh",
 		"prepare": "simple-git-hooks"
 	},
@@ -25,25 +24,22 @@
 		"pre-push": "pnpm verify"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.12",
+		"@eslint/js": "^10.0.1",
+		"eslint": "^10.17.0",
+		"eslint-config-prettier": "^10.2.0",
+		"eslint-plugin-react-hooks": "^7.1.1",
+		"eslint-plugin-react-refresh": "^0.5.8",
+		"globals": "^17.15.1",
 		"knip": "^6.58.0",
+		"prettier": "^3.10.3",
 		"simple-git-hooks": "^2.14.0",
-		"supabase": "^2.117.0",
-		"vercel": "^50.33.1"
+		"typescript": "^5.7",
+		"typescript-eslint": "^8.77.0"
 	},
 	"pnpm": {
 		"onlyBuiltDependencies": [
-			"@biomejs/biome",
-			"@prisma/client",
-			"@prisma/engines",
 			"esbuild",
-			"prisma",
-			"sharp",
-			"simple-git-hooks",
-			"supabase"
-		],
-		"ignoredBuiltDependencies": [
-			"supabase"
+			"simple-git-hooks"
 		]
 	}
 }

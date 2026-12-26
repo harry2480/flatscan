@@ -22,9 +22,9 @@ reviews:
     - path: "docs/**/*.md"
       instructions: |
         設計・開発ドキュメントについて、アーキテクチャとの整合性、責務分離、依存方向、ドメイン境界、実装可能性、既存リポジトリとの整合性を確認してください。曖昧または矛盾する要件があれば指摘してください。
-    - path: "apps/webapp/src/backend/**"
+    - path: "apps/webapp/src/**"
       instructions: |
-        依存方向が presentation → application → domain ← infrastructure の順になっているか確認してください。データベースアクセスは infrastructure に置き、認可はサーバー側のaction/use-case経由で行ってください。
+        画像処理・AI・出力・保存が画面と UI 状態に依存していないか確認してください。元画像を上書きする処理、利用者の明示操作なしに画像や OCR 内容を外部送信する処理、それらをログに出す処理があれば指摘してください。
     - path: ".github/workflows/**"
       instructions: |
         イベントの信頼境界、最小権限のtoken設定、jobがskipされた場合の挙動を確認してください。失敗が成功として扱われる経路があれば指摘してください。
@@ -40,7 +40,6 @@ reviews:
     - "!**/yarn.lock"
     - "!**/package-lock.json"
     - "!**/dist/**"
-    - "!**/.next/**"
     - "!**/coverage/**"
     - "!**/*.snap"
 knowledge_base:

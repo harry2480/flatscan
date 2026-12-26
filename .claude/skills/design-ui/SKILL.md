@@ -8,7 +8,7 @@ description: UIコンポーネントを作成・修正する。shadcn/ui + Tailw
 
 ## 使用するUIスタック
 
-- **shadcn/ui**: `src/frontend/components/ui/` に配置
+- **shadcn/ui**: `src/components/ui/` に配置
 - **Tailwind CSS**: スタイリング
 - **Lucide React**: アイコン（`lucide-react` からインポート）
 
@@ -24,14 +24,13 @@ cd apps/webapp && npx shadcn@latest add {component-name}
 
 | 種類 | 配置先 |
 |---|---|
-| shadcn/ui 基本コンポーネント | `src/frontend/components/ui/` |
-| 機能固有コンポーネント | `src/frontend/components/{feature}/` |
+| shadcn/ui 基本コンポーネント | `src/components/ui/` |
+| 機能固有コンポーネント | `src/components/{feature}/` |
 
 ## ルール
 
-- **Server Component がデフォルト。** `'use client'` は必要な場合のみ
-  - `'use client'` が必要: onClick, onChange, useState, useEffect 等を使う場合
-  - 不要: データ表示のみのコンポーネント
+- 画面に画像処理や保存のロジックを書かない
+- 長時間かかる処理には進捗表示と中止を用意する
 - カスタム CSS は原則不要（Tailwind で解決）
-- `frontend/` から `backend/presentation/` 以外の backend コードを import しない
-- レスポンシブデザインを考慮する（`md:` ブレークポイント等）
+- UI の文言とエラー表示は日本語にする
+- スマートフォンのタッチ操作を優先し、PC にも対応する（`md:` ブレークポイント等）
