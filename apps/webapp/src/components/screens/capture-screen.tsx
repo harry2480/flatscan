@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/parts/icon';
-import { grabFrame, readPixels, useCamera } from '@/components/parts/use-camera';
+import { type CameraChoice, grabFrame, readPixels, useCamera } from '@/components/parts/use-camera';
 import { Button } from '@/components/ui/button';
 import { getImagingEngine } from '@/imaging/engine';
 import { createSteadyDetector, isBlurry } from '@/imaging/steadiness';
@@ -72,8 +72,8 @@ function CameraDenied({ to, onRetry }: { to: Destination; onRetry: () => void })
 }
 
 export function CaptureScreen({ to }: { to: Destination }) {
-	const [facing, setFacing] = useState<'environment' | 'user'>('environment');
-	const { video, ...camera } = useCamera(facing);
+	const [choice, setChoice] = useState<CameraChoice>('environment');
+	const { video, ...camera } = useCamera(choice);
 	const [timer, setTimer] = useState(0);
 	const [auto, setAuto] = useState(true);
 	const [mode, setMode] = useState<CaptureMode>('book');
@@ -211,13 +211,25 @@ export function CaptureScreen({ to }: { to: Destination }) {
 					</a>
 				</Button>
 				<div className="flex gap-1.5">
-					<Button
-						variant="ghost"
-						className={chip}
-						onClick={() => setFacing(facing === 'user' ? 'environment' : 'user')}
+					<select
+						aria-label="カメラ"
+						value={typeof choice === 'string' ? choice : choice.deviceId}
+						onChange={({ target: { value } }) =>
+							setChoice(value === 'environment' || value === 'user' ? value : { deviceId: value })
+						}
+						className={cn(
+							chip,
+							'min-h-11 max-w-[104px] truncate rounded-full bg-camera px-3 font-bold',
+						)}
 					>
-						{facing === 'user' ? '前面' : '背面'}
-					</Button>
+						<option value="environment">背面</option>
+						<option value="user">前面</option>
+						{camera.devices.map(({ id, label }) => (
+							<option key={id} value={id}>
+								{label}
+							</option>
+						))}
+					</select>
 					<Button
 						variant="ghost"
 						className={chip}

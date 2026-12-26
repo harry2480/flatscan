@@ -119,3 +119,13 @@ test('一度開いた後はオフラインでも起動し、保存した本を�
 	await expect(page.getByRole('heading', { level: 1, name: '本棚' })).toBeVisible();
 	await expect(page.getByText('1ページ')).toBeVisible();
 });
+
+test('使うカメラを選べる', async ({ page, context }) => {
+	await context.grantPermissions(['camera']);
+	await page.goto('/#/capture');
+	const camera = page.getByLabel('カメラ', { exact: true });
+	await expect(camera.locator('option')).toHaveCount(3);
+	const id = await camera.locator('option').nth(2).getAttribute('value');
+	await camera.selectOption(id);
+	await expect(page.getByRole('button', { name: '撮影する' })).toBeEnabled();
+});
