@@ -2,7 +2,8 @@
 	"$schema": "https://unpkg.com/knip@6/schema.json",
 	"workspaces": {
 		"apps/webapp": {
-			"entry": ["src/components/ui/**"]
+			"entry": ["src/components/ui/**"],
+			"ignoreDependencies": ["@tesseract.js-data/*"]
 		}
 	}
 }
