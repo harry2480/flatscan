@@ -1,13 +1,44 @@
+import { createReadStream } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+
+/** 文字の読み取りに使う言語データを、外部の CDN ではなくこのアプリから配信する */
+function ocrLanguageData(): Plugin {
+	const { resolve } = createRequire(import.meta.url);
+	const files = new Map(
+		['jpn', 'jpn_vert', 'eng'].map((code) => [
+			`ocr/4.0.0_best_int/${code}.traineddata.gz`,
+			resolve(`@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`),
+		]),
+	);
+	return {
+		name: 'ocr-language-data',
+		configureServer(server) {
+			server.middlewares.use((request, response, next) => {
+				const path = files.get(request.url?.slice(1) ?? '');
+				if (path) createReadStream(path).pipe(response);
+				else next();
+			});
+		},
+		async generateBundle() {
+			for (const [fileName, path] of files) {
+				this.emitFile({ type: 'asset', fileName, source: await readFile(path) });
+			}
+		},
+	};
+}
 
 export default defineConfig({
 	plugins: [
 		react(),
 		tailwindcss(),
+		ocrLanguageData(),
 		VitePWA({
 			// 編集中に勝手に再読み込みしないよう、更新は次にアプリを開いたときに反映する
 			registerType: 'prompt',
@@ -16,6 +47,16 @@ export default defineConfig({
 				globPatterns: ['**/*.{js,css,html,svg,png}'],
 				// 画像処理の Worker（約 13MB）も、オフラインで使えるように最初に保存する
 				maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
+				globIgnores: ['**/tesseract*'],
+				runtimeCaching: [
+					{
+						// 文字の読み取りに使うファイルは大きいため、初めて使うときに保存する
+						urlPattern: ({ sameOrigin, url }) =>
+							sameOrigin && /tesseract|\.traineddata/.test(url.pathname),
+						handler: 'CacheFirst',
+						options: { cacheName: 'ocr-assets' },
+					},
+				],
 			},
 			manifest: {
 				name: 'FlatScan Web',
